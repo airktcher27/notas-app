@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="es" data-estilo="sereno" data-modo="oscuro" data-tema="oscuro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Notas</title>
+  <meta name="theme-color" content="#1a1d18">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="img/icono.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="img/icono-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" id="fuentes-estilo" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Manrope:wght@400;500;600;700&display=swap">
+  <script>
+    // Aplica estilo y modo antes de pintar para que no parpadee. "negro" es el oscuro con fondo negro puro (OLED).
+    try {
+      const FUENTES = {
+        sereno: "family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Manrope:wght@400;500;600;700",
+        daylight: "family=Outfit:wght@300;400;500;600",
+        panel: "family=Space+Grotesk:wght@400;500;600;700&family=DotGothic16",
+        gatitos: "family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800",
+        tinta: "family=Montserrat:wght@500;600;700;800&family=Nunito:wght@400;600;700;800",
+      };
+      const a = JSON.parse(localStorage.getItem("notas:apariencia") || "{}");
+      const raiz = document.documentElement;
+      const pedido = a.estilo || localStorage.getItem("apps:estilo");
+      const estilo = FUENTES[pedido] ? pedido : "sereno";
+      const modo = a.tema === "claro" || a.tema === "oscuro" || a.tema === "negro" ? a.tema
+        : (matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "oscuro");
+      raiz.dataset.estilo = estilo;
+      raiz.dataset.modo = modo;
+      raiz.dataset.tema = modo === "claro" ? "claro" : "oscuro";
+      document.getElementById("fuentes-estilo").href = "https://fonts.googleapis.com/css2?" + FUENTES[estilo] + "&display=swap";
+      if (a.fondo) document.querySelector('meta[name="theme-color"]').setAttribute("content", a.fondo);
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="css/temas.css?v=0.1.0">
+  <link rel="stylesheet" href="css/estilos.css?v=0.1.0">
+  <link rel="stylesheet" href="css/gatitos.css?v=0.1.0">
+</head>
+<body data-panel="lista">
+  <header class="barra">
+    <button id="boton-menu" class="boton boton-icono fantasma solo-movil" aria-label="Cuadernos" title="Cuadernos">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+    </button>
+    <div class="marca">
+      <span class="marca-icono" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 11h6M9 15h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></span>
+      <span class="marca-texto">Notas</span>
+    </div>
+    <label class="caja-buscar">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+      <input type="search" id="campo-buscar" placeholder="Buscar notas" autocomplete="off" aria-label="Buscar">
+    </label>
+    <div class="espaciador"></div>
+    <button id="boton-sync" class="boton fantasma estado-sync" data-estado="sin-configurar" title="Sincronización">
+      <span class="punto"></span><span class="texto">Sin conectar</span>
+    </button>
+    <button id="boton-ajustes" class="boton boton-icono" title="Ajustes" aria-label="Ajustes">⚙︎</button>
+  </header>
+
+  <main class="tablero">
+    <!-- Cuadernos, vistas y etiquetas -->
+    <aside id="lateral" class="lateral" aria-label="Cuadernos">
+      <nav id="vistas" class="vistas"></nav>
+      <div class="lateral-titulo"><span>Cuadernos</span><button type="button" class="enlace" id="boton-nuevo-cuaderno">+ Nuevo</button></div>
+      <nav id="arbol" class="arbol"></nav>
+      <div class="lateral-titulo" id="titulo-etiquetas"><span>Etiquetas</span></div>
+      <nav id="etiquetas" class="etiquetas-lateral"></nav>
+      <nav id="vista-papelera" class="vistas"></nav>
+    </aside>
+
+    <!-- Lista de notas -->
+    <section id="lista" class="lista" aria-label="Notas">
+      <div id="avisos"></div>
+      <div class="lista-cabeza">
+        <div class="lista-titulo">
+          <span id="lista-ruta" class="lista-ruta"></span>
+          <h1 id="lista-nombre">Todas las notas</h1>
+        </div>
+        <button type="button" class="boton primario" id="boton-nueva-nota">+ Nota</button>
+      </div>
+      <div id="lista-herramientas" class="lista-herramientas"></div>
+      <div id="notas" class="notas"></div>
+    </section>
+
+    <!-- La nota abierta -->
+    <section id="hoja" class="hoja" aria-label="Nota">
+      <div id="hoja-vacia" class="hoja-vacia">
+        <p>Elige una nota o crea una nueva.</p>
+        <p class="sutil">Atajos: <kbd>N</kbd> nueva nota · <kbd>/</kbd> buscar</p>
+      </div>
+      <div id="hoja-nota" class="hoja-nota oculto">
+        <div class="hoja-cabeza">
+          <button type="button" class="boton boton-icono fantasma solo-movil" id="boton-volver" aria-label="Volver a la lista">←</button>
+          <select id="nota-cuaderno" class="selector" aria-label="Cuaderno"></select>
+          <div class="espaciador"></div>
+          <button type="button" class="boton boton-icono fantasma" id="boton-fijar" aria-pressed="false" title="Fijar arriba" aria-label="Fijar arriba">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M15 4.5l4.5 4.5-3 1.5-3.5 3.5.5 4-1.5 1.5-3.5-3.5L4.5 20.5 3.5 19.5l4.5-4.5L4.5 11.5 6 10l4 .5 3.5-3.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none"/></svg>
+          </button>
+          <button type="button" class="boton boton-icono fantasma" id="boton-recordatorio" title="Recordatorio" aria-label="Recordatorio">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 21a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zM18 16V11a6 6 0 0 0-12 0v5l-2 2h16z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none"/></svg>
+          </button>
+          <button type="button" class="boton boton-icono fantasma" id="boton-mas" title="Más" aria-label="Más opciones" aria-haspopup="menu">⋯</button>
+          <div id="menu-nota" class="menu oculto" role="menu">
+            <button type="button" role="menuitem" data-menu="duplicar">Duplicar</button>
+            <button type="button" role="menuitem" data-menu="markdown">Descargar como Markdown (.md)</button>
+            <button type="button" role="menuitem" data-menu="copiar">Copiar en Markdown</button>
+            <button type="button" role="menuitem" data-menu="papelera" class="peligro">Mover a la papelera</button>
+          </div>
+        </div>
+        <div id="nota-recordatorio" class="chip-recordatorio oculto"></div>
+        <input type="text" id="nota-titulo" class="titulo-nota" placeholder="Título" autocomplete="off" aria-label="Título">
+        <div class="etiquetas-nota" id="nota-etiquetas">
+          <span id="lista-etiquetas-nota"></span>
+          <input type="text" id="nueva-etiqueta" class="campo-etiqueta" placeholder="+ etiqueta" list="sugerencias-etiquetas" autocomplete="off" aria-label="Agregar etiqueta">
+          <datalist id="sugerencias-etiquetas"></datalist>
+        </div>
+        <div class="barra-formato" id="barra-formato" role="toolbar" aria-label="Formato">
+          <button type="button" data-formato="negrita" title="Negrita (Ctrl+B)"><b>B</b></button>
+          <button type="button" data-formato="cursiva" title="Cursiva (Ctrl+I)"><i>I</i></button>
+          <button type="button" data-formato="tachado" title="Tachado"><s>S</s></button>
+          <span class="separador"></span>
+          <button type="button" data-formato="h1" title="Título (# )">H1</button>
+          <button type="button" data-formato="h2" title="Subtítulo (## )">H2</button>
+          <button type="button" data-formato="h3" title="Apartado (### )">H3</button>
+          <span class="separador"></span>
+          <button type="button" data-formato="ul" title="Lista (- )">•</button>
+          <button type="button" data-formato="ol" title="Lista numerada (1. )">1.</button>
+          <button type="button" data-formato="casillas" title="Casillas ([] )">☑</button>
+          <span class="separador"></span>
+          <button type="button" data-formato="cita" title="Cita (> )">❝</button>
+          <button type="button" data-formato="codigo" title="Código">&lt;/&gt;</button>
+          <button type="button" data-formato="enlace" title="Enlace (Ctrl+K)">🔗</button>
+          <button type="button" data-formato="linea" title="Línea divisoria">―</button>
+        </div>
+        <div id="nota-contenido" class="contenido-nota" aria-label="Contenido de la nota"></div>
+        <p class="pie-nota" id="nota-pie"></p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Cuaderno -->
+  <dialog id="dialogo-cuaderno">
+    <form method="dialog" id="form-cuaderno">
+      <div class="dialogo-cuerpo">
+        <h2 id="titulo-cuaderno">Nuevo cuaderno</h2>
+        <label class="campo"><span>Nombre</span><input type="text" name="nombre" required maxlength="60" autocomplete="off"></label>
+        <label class="campo"><span>Dentro de</span><select name="padre" id="cuaderno-padre"></select></label>
+        <div class="campo"><span>Color</span><div class="colores" id="cuaderno-colores"></div></div>
+        <p class="ayuda" id="ayuda-cuaderno"></p>
+        <p class="error-form" id="error-cuaderno"></p>
+      </div>
+      <div class="dialogo-pie">
+        <button type="button" class="boton peligro izquierda oculto" id="boton-borrar-cuaderno">Borrar</button>
+        <button type="button" class="boton" data-cerrar>Cancelar</button>
+        <button type="submit" class="boton primario" value="ok">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Recordatorio -->
+  <dialog id="dialogo-recordatorio">
+    <form method="dialog" id="form-recordatorio">
+      <div class="dialogo-cuerpo">
+        <h2>Recordatorio</h2>
+        <div class="chips" id="atajos-recordatorio">
+          <button type="button" class="chip" data-dias="0">Hoy</button>
+          <button type="button" class="chip" data-dias="1">Mañana</button>
+          <button type="button" class="chip" data-dias="7">En una semana</button>
+          <button type="button" class="chip" data-dias="30">En un mes</button>
+        </div>
+        <div class="fila-campos">
+          <label class="campo"><span>Día</span><input type="date" name="fecha" required></label>
+          <label class="campo"><span>Hora <span class="sutil">(opcional)</span></span><input type="time" name="hora"></label>
+        </div>
+        <p class="ayuda">Aparece en <b>Recordatorios</b> y en <b>Inicio</b>. Con la app abierta (o en segundo plano en el PC), te avisa a la hora.</p>
+        <p class="ayuda" id="permiso-recordatorio"></p>
+      </div>
+      <div class="dialogo-pie">
+        <button type="button" class="boton peligro izquierda" id="boton-quitar-recordatorio">Quitar</button>
+        <button type="button" class="boton" data-cerrar>Cancelar</button>
+        <button type="submit" class="boton primario" value="ok">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Ajustes -->
+  <dialog id="dialogo-ajustes">
+    <div class="dialogo-cuerpo">
+      <h2>Ajustes</h2>
+      <div class="ajustes-seccion">
+        <h3>Estilo</h3>
+        <div class="estilos-opciones" id="opciones-estilo"></div>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Modo <span class="sutil">(en este dispositivo)</span></h3>
+        <div class="segmentado" id="opciones-tema">
+          <button type="button" data-tema="auto">Automático</button>
+          <button type="button" data-tema="claro">Claro</button>
+          <button type="button" data-tema="oscuro">Oscuro</button>
+          <button type="button" data-tema="negro">Negro</button>
+        </div>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Materias</h3>
+        <label class="casilla"><input type="checkbox" id="ajuste-materias"> Crear un cuaderno por materia con las de Semestre</label>
+        <p class="info-sync" id="info-materias"></p>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Avisos</h3>
+        <p class="info-sync" id="info-notificaciones"></p>
+        <div class="botones-fila"><button type="button" class="boton" id="boton-notificaciones" data-accion-app="notificaciones">Permitir notificaciones</button></div>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Sincronización</h3>
+        <p class="info-sync" id="info-sync"></p>
+        <div class="botones-fila" id="botones-sync"></div>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Respaldo</h3>
+        <div class="botones-fila">
+          <button type="button" class="boton" id="boton-exportar">Descargar respaldo (.json)</button>
+          <button type="button" class="boton" id="boton-exportar-md">Descargar todo en Markdown (.zip)</button>
+          <label class="boton">Restaurar respaldo<input type="file" id="archivo-importar" accept=".json,application/json" hidden></label>
+        </div>
+      </div>
+      <p class="ayuda" style="color:var(--texto-3);font-size:12px;margin:0">Notas · versión <span id="version"></span></p>
+    </div>
+    <div class="dialogo-pie"><button type="button" class="boton primario" data-cerrar>Listo</button></div>
+  </dialog>
+
+  <!-- Conectar con GitHub -->
+  <dialog id="dialogo-conectar">
+    <form method="dialog" id="form-conectar">
+      <div class="dialogo-cuerpo">
+        <h2>Conectar con GitHub</h2>
+        <div class="fila-campos">
+          <label class="campo"><span>Tu usuario de GitHub</span><input type="text" name="usuario" required autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+          <label class="campo"><span>Repo de datos (privado)</span><input type="text" name="repo" required value="notas-datos" autocapitalize="off" spellcheck="false"></label>
+        </div>
+        <label class="campo"><span>Token (fine-grained)</span><input type="password" name="token" required autocomplete="off" spellcheck="false">
+          <div class="ayuda">Solo con permiso <b>Contents: Read and write</b> sobre el repo de datos.</div></label>
+        <p class="ayuda" style="font-size:12.5px;color:var(--texto-3)">Después te pido la contraseña de cifrado.</p>
+        <p class="error-form" id="error-conectar"></p>
+      </div>
+      <div class="dialogo-pie">
+        <button type="button" class="boton" data-cerrar>Cancelar</button>
+        <button type="submit" class="boton primario" value="ok" id="boton-conectar-ok">Conectar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Contraseña de cifrado -->
+  <dialog id="dialogo-desbloquear">
+    <form method="dialog" id="form-desbloquear">
+      <div class="dialogo-cuerpo">
+        <h2 id="titulo-contrasena">Escribe tu contraseña de cifrado</h2>
+        <p class="info-sync" id="texto-contrasena"></p>
+        <label class="campo"><span>Contraseña</span><input type="password" name="contrasena" required autocomplete="current-password"></label>
+        <label class="campo oculto" id="repetir-contrasena"><span>Repítela</span><input type="password" name="repetir" autocomplete="new-password"></label>
+        <p class="ayuda" style="font-size:12.5px;color:var(--texto-3)">Queda guardada de forma protegida en este dispositivo: no se vuelve a pedir.</p>
+        <p class="error-form" id="error-desbloquear"></p>
+      </div>
+      <div class="dialogo-pie">
+        <button type="button" class="boton" data-cerrar>Ahora no</button>
+        <button type="submit" class="boton primario" value="ok">Continuar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/app.js?v=0.1.0"></script>
+</body>
+</html>

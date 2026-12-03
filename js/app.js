@@ -1,0 +1,1168 @@
+// Notas · arranque, cuadernos, lista, la nota abierta, recordatorios, sincronización y ajustes.
+import { crearDocumento, ESTADOS } from "./comun/documento.js";
+import { aRegistros, desdeRegistros } from "./registros.js";
+import { crearEditor } from "./editor.js";
+import { leerSemestre, aplicarMaterias } from "./semestre.js";
+import { zip } from "./zip.js";
+import {
+  VERSION, ESQUEMA, estado, ganchos, $, $$, escapar, clonar, nuevoId, normalizar, preferencia, guardarPreferencia,
+  hoyISO, sumarDias, fechaRelativa, cuando, horaBonita, COLORES, CUADERNOS_INICIALES, buscarCuaderno, buscarNota,
+  notasVivas, hijos, descendientes, ruta, todasLasEtiquetas, textoPlano, tituloDe,
+} from "./nucleo.js";
+
+// Estilos del sistema de diseño "Apps de Mateo" (los colores están en css/temas.css).
+const ESTILOS = [
+  { id: "sereno", nombre: "Sereno", muestra: ["#f2ede3", "#33452f", "#dce3d0", "#fbf8f2"],
+    letra: "Fraunces, Georgia, serif", peso: 400,
+    fuentes: "family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Manrope:wght@400;500;600;700" },
+  { id: "daylight", nombre: "Daylight", muestra: ["#f7f5f0", "#7c84d6", "#f7de7e", "#1d2252"],
+    letra: "Outfit, system-ui, sans-serif", peso: 500,
+    fuentes: "family=Outfit:wght@300;400;500;600" },
+  { id: "panel", nombre: "Panel", muestra: ["#161714", "#ee6b2f", "#d6d9c2", "#2e2f29"],
+    letra: "'Space Grotesk', system-ui, sans-serif", peso: 600,
+    fuentes: "family=Space+Grotesk:wght@400;500;600;700&family=DotGothic16" },
+  { id: "gatitos", nombre: "Gatitos", muestra: ["#fbf7f0", "#1e1b33", "#f9c393", "#ffffff"],
+    letra: "Fredoka, Nunito, sans-serif", peso: 600,
+    fuentes: "family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800" },
+  { id: "tinta", nombre: "Tinta", muestra: ["#ffffff", "#111111", "#e4e3de", "#111111"],
+    letra: "Montserrat, Nunito, sans-serif", peso: 800,
+    fuentes: "family=Montserrat:wght@500;600;700;800&family=Nunito:wght@400;600;700;800" },
+];
+function estiloCompartido() {
+  try { const e = localStorage.getItem("apps:estilo"); if (ESTILOS.some((x) => x.id === e)) return e; } catch {}
+  return "sereno";
+}
+
+const DIAS_PAPELERA = 30;
+const AJUSTES = () => ({ materias: true });
+
+function datosIniciales() {
+  return { esquema: ESQUEMA, ajustes: AJUSTES(), cuadernos: CUADERNOS_INICIALES(), notas: [] };
+}
+
+function normalizarDatos(d) {
+  if (!d || typeof d !== "object") return datosIniciales();
+  d.ajustes = { ...AJUSTES(), ...(d.ajustes || {}) };
+  if (!Array.isArray(d.cuadernos)) d.cuadernos = [];
+  // Los cuadernos de partida siempre existen (si los borraste, quedan archivados, no vuelven a aparecer).
+  for (const c of CUADERNOS_INICIALES()) if (!d.cuadernos.some((x) => x.id === c.id)) d.cuadernos.push(c);
+  if (!Array.isArray(d.notas)) d.notas = [];
+  for (const n of d.notas) {
+    n.etiquetas = Array.isArray(n.etiquetas) ? n.etiquetas : [];
+    n.md ??= "";
+    n.titulo ??= "";
+    n.creada ??= Date.now();
+    n.editada ??= n.creada;
+    if (!d.cuadernos.some((c) => c.id === n.cuadernoId)) n.cuadernoId = "ideas";
+  }
+  d.esquema = ESQUEMA;
+  return d;
+}
+
+let listo = false;
+const sync = await crearDocumento({
+  app: "notas",
+  version: VERSION,
+  inicial: datosIniciales,
+  aRegistros,
+  desdeRegistros,
+  pedirContrasena,
+  alCambiar: ({ estado: e, mensaje, datosCambiaron }) => {
+    if (!listo) return;
+    if (datosCambiaron) {
+      const abierta = notaAbierta && buscarNota(notaAbierta);
+      const antes = abierta ? abierta.md : null;
+      estado.datos = normalizarDatos(clonar(sync.datos));
+      aplicarApariencia();
+      pintarTodo({ recargarHoja: !escribiendo() && antes !== buscarNota(notaAbierta)?.md });
+    }
+    pintarEstadoSync(e, mensaje);
+  },
+});
+
+function guardar() {
+  sync.guardar(clonar(estado.datos));
+}
+
+// ¿Estás escribiendo en la nota? (no se repinta el editor para no perder el cursor)
+const escribiendo = () => !!document.activeElement?.closest?.("#hoja-nota");
+
+// ---------- apariencia ----------
+const K_TEMA = "notas:tema";
+const TEMAS = ["auto", "claro", "oscuro", "negro"];
+function temaDispositivo() {
+  try { const t = localStorage.getItem(K_TEMA); if (TEMAS.includes(t)) return t; } catch {}
+  return "auto";
+}
+function aplicarApariencia() {
+  if (!ESTILOS.some((x) => x.id === estado.datos.ajustes.estilo)) estado.datos.ajustes.estilo = estiloCompartido();
+  const estilo = ESTILOS.find((x) => x.id === estado.datos.ajustes.estilo);
+  const tema = temaDispositivo();
+  const modo = tema !== "auto" ? tema : matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "oscuro";
+  const raiz = document.documentElement;
+  raiz.dataset.estilo = estilo.id;
+  raiz.dataset.modo = modo;
+  raiz.dataset.tema = modo === "claro" ? "claro" : "oscuro";
+  const href = `https://fonts.googleapis.com/css2?${estilo.fuentes}&display=swap`;
+  const enlace = $("#fuentes-estilo");
+  if (enlace && enlace.href !== href) enlace.href = href;
+  const fondo = getComputedStyle(raiz).getPropertyValue("--bg").trim() || "#1a1d18";
+  $('meta[name="theme-color"]').setAttribute("content", fondo);
+  try {
+    localStorage.setItem("notas:apariencia", JSON.stringify({ tema, estilo: estilo.id, fondo }));
+    localStorage.setItem("apps:estilo", estilo.id);
+  } catch {}
+}
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => estado.datos && aplicarApariencia());
+
+// ---------- qué se está viendo ----------
+// vista: { tipo: "todas" | "fijadas" | "recordatorios" | "papelera" | "cuaderno" | "etiqueta", id? }
+let vista = preferencia("vista", { tipo: "todas" });
+let notaAbierta = null;
+let busqueda = "";
+let plegados = new Set(preferencia("plegados", null) ?? []);
+const movil = () => matchMedia("(max-width: 860px)").matches;
+
+function vistaValida() {
+  if (vista.tipo === "cuaderno") return !!buscarCuaderno(vista.id);
+  if (vista.tipo === "etiqueta") return notasVivas().some((n) => n.etiquetas.includes(vista.id));
+  return ["todas", "fijadas", "recordatorios", "papelera"].includes(vista.tipo);
+}
+
+function irA(nueva) {
+  vista = nueva;
+  guardarPreferencia("vista", vista);
+  if (busqueda) { busqueda = ""; $("#campo-buscar").value = ""; }
+  mostrarPanel("lista");
+  pintarLateral();
+  pintarLista();
+}
+
+// En el celular se ve un panel a la vez: cuadernos, lista o la nota.
+function mostrarPanel(p) {
+  if (p === "hoja" && movil() && document.body.dataset.panel !== "hoja") history.pushState({ panel: "hoja" }, "");
+  document.body.dataset.panel = p;
+}
+window.addEventListener("popstate", () => {
+  if (document.body.dataset.panel === "hoja") { cerrarNota(); document.body.dataset.panel = "lista"; }
+});
+
+// ---------- lateral ----------
+const ICONOS = {
+  todas: '<path d="M7 3h8l4 4v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 11h6M9 15h4"/>',
+  fijadas: '<path d="M15 4.5l4.5 4.5-3 1.5-3.5 3.5.5 4-1.5 1.5-3.5-3.5L4.5 20.5 3.5 19.5l4.5-4.5L4.5 11.5 6 10l4 .5 3.5-3.5z"/>',
+  recordatorios: '<path d="M12 21a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zM18 16V11a6 6 0 0 0-12 0v5l-2 2h16z"/>',
+  papelera: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+};
+const icono = (k) => `<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONOS[k]}</svg>`;
+
+function recordatoriosPendientes() {
+  return notasVivas().filter((n) => n.recordatorio && !n.recordatorio.hecho);
+}
+const vencidoOHoy = (r, hoy = hoyISO()) => r.fecha <= hoy;
+
+function pintarLateral() {
+  const vivas = notasVivas();
+  const pendientes = recordatoriosPendientes();
+  const urgentes = pendientes.filter((n) => vencidoOHoy(n.recordatorio)).length;
+  const activa = (tipo, id) => vista.tipo === tipo && (id === undefined || vista.id === id) && !busqueda;
+  const fila = (tipo, nombre, n, extra = "") => `<button type="button" class="fila-lateral" data-ir="${tipo}" aria-current="${activa(tipo)}">
+    ${icono(tipo)}<span class="nombre">${nombre}</span>${extra}<span class="cuenta-lateral">${n || ""}</span></button>`;
+  $("#vistas").innerHTML =
+    fila("todas", "Todas las notas", vivas.length) +
+    fila("fijadas", "Fijadas", vivas.filter((n) => n.fijada).length) +
+    fila("recordatorios", "Recordatorios", pendientes.length, urgentes ? `<span class="insignia" title="Para hoy o vencidos">${urgentes}</span>` : "");
+
+  // Árbol de cuadernos con cuántas notas tiene cada uno (incluye los de adentro).
+  const cuenta = new Map();
+  for (const n of vivas) cuenta.set(n.cuadernoId, (cuenta.get(n.cuadernoId) || 0) + 1);
+  const total = (id) => [...descendientes(id)].reduce((s, x) => s + (cuenta.get(x) || 0), 0);
+  const rama = (padreId, nivel) => hijos(padreId)
+    .filter((c) => !c.archivado || total(c.id) > 0 || (vista.tipo === "cuaderno" && vista.id === c.id))
+    .map((c) => {
+      const sub = hijos(c.id).filter((h) => !h.archivado || total(h.id) > 0);
+      const plegado = plegados.has(c.id) || (c.archivado && !plegados.has(`abierto:${c.id}`));
+      const t = total(c.id);
+      return `<div class="rama" role="none">
+        <div class="fila-cuaderno${c.archivado ? " archivado" : ""}" style="--nivel:${nivel};--color:${escapar(c.color || "var(--muted)")}" aria-current="${activa("cuaderno", c.id)}">
+          ${sub.length ? `<button type="button" class="plegar" data-plegar="${c.id}" aria-expanded="${!plegado}" aria-label="${plegado ? "Abrir" : "Cerrar"} ${escapar(c.nombre)}">▸</button>` : `<span class="plegar"></span>`}
+          <button type="button" class="ir-cuaderno" data-cuaderno="${c.id}"><span class="punto-color"></span><span class="nombre">${escapar(c.nombre)}</span></button>
+          <span class="cuenta-lateral">${t || ""}</span>
+          <button type="button" class="editar-cuaderno" data-editar-cuaderno="${c.id}" aria-label="Editar ${escapar(c.nombre)}" title="Editar">✎</button>
+        </div>
+        ${sub.length && !plegado ? rama(c.id, nivel + 1) : ""}
+      </div>`;
+    }).join("");
+  $("#arbol").innerHTML = rama(null, 0);
+
+  const etiquetas = todasLasEtiquetas();
+  $("#titulo-etiquetas").classList.toggle("oculto", !etiquetas.length);
+  $("#etiquetas").innerHTML = etiquetas.map(([e, n]) => `<button type="button" class="fila-etiqueta" data-etiqueta="${escapar(e)}" aria-current="${activa("etiqueta", e)}">
+    <span class="almohadilla">#</span><span class="nombre">${escapar(e)}</span><span class="cuenta-lateral">${n}</span></button>`).join("");
+
+  const enPapelera = estado.datos.notas.filter((n) => n.papelera).length;
+  $("#vista-papelera").innerHTML = fila("papelera", "Papelera", enPapelera);
+}
+
+$("#lateral").addEventListener("click", (e) => {
+  const p = e.target.closest("[data-plegar]");
+  if (p) {
+    const id = p.dataset.plegar;
+    const c = buscarCuaderno(id);
+    const abiertoArchivado = `abierto:${id}`;
+    if (c?.archivado) plegados.has(abiertoArchivado) ? plegados.delete(abiertoArchivado) : plegados.add(abiertoArchivado);
+    else plegados.has(id) ? plegados.delete(id) : plegados.add(id);
+    guardarPreferencia("plegados", [...plegados]);
+    pintarLateral();
+    return;
+  }
+  const ed = e.target.closest("[data-editar-cuaderno]");
+  if (ed) { abrirCuaderno(ed.dataset.editarCuaderno); return; }
+  const c = e.target.closest("[data-cuaderno]");
+  if (c) { irA({ tipo: "cuaderno", id: c.dataset.cuaderno }); return; }
+  const et = e.target.closest("[data-etiqueta]");
+  if (et) { irA({ tipo: "etiqueta", id: et.dataset.etiqueta }); return; }
+  const v = e.target.closest("[data-ir]");
+  if (v) irA({ tipo: v.dataset.ir });
+});
+
+// ---------- lista ----------
+function notasDeLaVista() {
+  const vivas = notasVivas();
+  if (busqueda) {
+    const q = normalizar(busqueda).split(/\s+/).filter(Boolean);
+    return vivas
+      .map((n) => {
+        const titulo = normalizar(tituloDe(n));
+        const todo = `${titulo} ${normalizar(textoPlano(n.md))} ${normalizar(n.etiquetas.join(" "))} ${normalizar(ruta(n.cuadernoId).join(" "))}`;
+        if (!q.every((p) => todo.includes(p))) return null;
+        const puntos = q.reduce((s, p) => s + (titulo.includes(p) ? 3 : 0) + (n.etiquetas.some((e) => normalizar(e) === p) ? 2 : 0), 0);
+        return { n, puntos };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.puntos - a.puntos || b.n.editada - a.n.editada)
+      .map((x) => x.n);
+  }
+  let lista;
+  switch (vista.tipo) {
+    case "fijadas": lista = vivas.filter((n) => n.fijada); break;
+    case "recordatorios": lista = vivas.filter((n) => n.recordatorio); break;
+    case "papelera": return estado.datos.notas.filter((n) => n.papelera).sort((a, b) => b.papelera - a.papelera);
+    case "cuaderno": { const ids = descendientes(vista.id); lista = vivas.filter((n) => ids.has(n.cuadernoId)); break; }
+    case "etiqueta": lista = vivas.filter((n) => n.etiquetas.includes(vista.id)); break;
+    default: lista = vivas;
+  }
+  return lista.sort((a, b) => (b.fijada ? 1 : 0) - (a.fijada ? 1 : 0) || b.editada - a.editada);
+}
+
+function tarjetaNota(n, { mostrarCuaderno = true } = {}) {
+  const titulo = tituloDe(n);
+  const plano = textoPlano(n.md).replace(/\s+/g, " ").trim();
+  const resumen = (n.titulo?.trim() ? plano : plano.slice(titulo.length).trim()).slice(0, 160);
+  const c = buscarCuaderno(n.cuadernoId);
+  const r = n.recordatorio;
+  const hoy = hoyISO();
+  const claseR = r && !r.hecho ? (r.fecha < hoy ? "vencido" : r.fecha === hoy ? "hoy" : "") : "hecho";
+  return `<button type="button" class="tarjeta-nota" data-nota="${n.id}" aria-current="${n.id === notaAbierta}">
+    <span class="nota-titulo">${n.fijada ? `<span class="fijada" title="Fijada">${icono("fijadas")}</span>` : ""}${escapar(titulo)}</span>
+    ${resumen ? `<span class="nota-resumen">${escapar(resumen)}</span>` : ""}
+    <span class="nota-meta">
+      ${mostrarCuaderno && c ? `<span class="nota-cuaderno" style="--color:${escapar(c.color || "var(--muted)")}"><span class="punto-color"></span>${escapar(c.nombre)}</span>` : ""}
+      ${r ? `<span class="nota-aviso ${claseR}">${icono("recordatorios")}${escapar(fechaRelativa(r.fecha))}${r.hora ? ` ${escapar(horaBonita(r.hora))}` : ""}</span>` : ""}
+      ${n.etiquetas.slice(0, 3).map((e) => `<span class="nota-etiqueta">#${escapar(e)}</span>`).join("")}
+      <span class="nota-fecha">${escapar(n.papelera ? `borrada ${cuando(n.papelera)}` : cuando(n.editada))}</span>
+    </span>
+  </button>`;
+}
+
+function pintarLista() {
+  const notas = notasDeLaVista();
+  let nombre = "Todas las notas";
+  let rutaTxt = "";
+  if (busqueda) nombre = "Resultados";
+  else if (vista.tipo === "fijadas") nombre = "Fijadas";
+  else if (vista.tipo === "recordatorios") nombre = "Recordatorios";
+  else if (vista.tipo === "papelera") nombre = "Papelera";
+  else if (vista.tipo === "etiqueta") nombre = `#${vista.id}`;
+  else if (vista.tipo === "cuaderno") {
+    const partes = ruta(vista.id);
+    nombre = partes.pop();
+    rutaTxt = partes.join(" › ");
+  }
+  $("#lista-nombre").textContent = nombre;
+  $("#lista-ruta").textContent = busqueda ? `“${busqueda}” · ${notas.length} ${notas.length === 1 ? "nota" : "notas"}` : rutaTxt;
+  $("#boton-nueva-nota").classList.toggle("oculto", vista.tipo === "papelera" && !busqueda);
+
+  const herramientas = $("#lista-herramientas");
+  if (vista.tipo === "papelera" && !busqueda) {
+    herramientas.innerHTML = notas.length
+      ? `<p class="ayuda-chica">Lo que borras queda aquí ${DIAS_PAPELERA} días y después se borra solo.</p>
+         <button type="button" class="boton peligro" data-accion-lista="vaciar">Vaciar papelera</button>`
+      : "";
+  } else herramientas.innerHTML = "";
+
+  const cont = $("#notas");
+  if (!notas.length) {
+    const vacio = busqueda ? "Nada coincide con esa búsqueda."
+      : vista.tipo === "papelera" ? "La papelera está vacía."
+      : vista.tipo === "recordatorios" ? "Sin recordatorios. Ponle uno a una nota con la campana."
+      : vista.tipo === "fijadas" ? "Fija las notas que más usas para tenerlas arriba."
+      : "Aún no hay notas aquí.";
+    cont.innerHTML = `<p class="vacio">${vacio}</p>`;
+    return;
+  }
+  const mostrarCuaderno = !(vista.tipo === "cuaderno" && !hijos(vista.id).length) || !!busqueda;
+
+  if (vista.tipo === "recordatorios" && !busqueda) {
+    const hoy = hoyISO();
+    const grupos = [
+      ["Vencidos", notas.filter((n) => !n.recordatorio.hecho && n.recordatorio.fecha < hoy)],
+      ["Hoy", notas.filter((n) => !n.recordatorio.hecho && n.recordatorio.fecha === hoy)],
+      ["Próximos 7 días", notas.filter((n) => !n.recordatorio.hecho && n.recordatorio.fecha > hoy && n.recordatorio.fecha <= sumarDias(hoy, 7))],
+      ["Más adelante", notas.filter((n) => !n.recordatorio.hecho && n.recordatorio.fecha > sumarDias(hoy, 7))],
+      ["Hechos", notas.filter((n) => n.recordatorio.hecho)],
+    ];
+    const orden = (a, b) => (a.recordatorio.fecha + (a.recordatorio.hora || "99")).localeCompare(b.recordatorio.fecha + (b.recordatorio.hora || "99"));
+    cont.innerHTML = grupos.filter(([, l]) => l.length).map(([t, l]) => `<h2 class="subtitulo">${t} <span class="contador">${l.length}</span></h2>
+      ${l.sort(orden).map((n) => `<div class="fila-recordatorio">
+        <input type="checkbox" class="marcar-hecho" data-hecho="${n.id}" ${n.recordatorio.hecho ? "checked" : ""} aria-label="Hecho">
+        ${tarjetaNota(n)}</div>`).join("")}`).join("");
+    return;
+  }
+
+  if (vista.tipo === "papelera" && !busqueda) {
+    cont.innerHTML = notas.map((n) => `<div class="fila-papelera">${tarjetaNota(n)}
+      <div class="botones-fila"><button type="button" class="boton" data-restaurar="${n.id}">Restaurar</button>
+      <button type="button" class="boton peligro" data-borrar-ya="${n.id}">Borrar</button></div></div>`).join("");
+    return;
+  }
+  cont.innerHTML = notas.map((n) => tarjetaNota(n, { mostrarCuaderno })).join("");
+}
+
+$("#lista").addEventListener("click", (e) => {
+  const hecho = e.target.closest("[data-hecho]");
+  if (hecho) {
+    const n = buscarNota(hecho.dataset.hecho);
+    n.recordatorio = { ...n.recordatorio, hecho: hecho.checked };
+    guardar();
+    pintarLateral();
+    pintarLista();
+    if (n.id === notaAbierta) pintarChipRecordatorio();
+    return;
+  }
+  const rest = e.target.closest("[data-restaurar]");
+  if (rest) {
+    const n = buscarNota(rest.dataset.restaurar);
+    n.papelera = null;
+    guardar();
+    pintarTodo();
+    mostrarToast("Nota restaurada");
+    return;
+  }
+  const ya = e.target.closest("[data-borrar-ya]");
+  if (ya) {
+    if (!confirm("¿Borrar esta nota para siempre? No se puede deshacer.")) return;
+    borrarDelTodo([ya.dataset.borrarYa]);
+    return;
+  }
+  if (e.target.closest('[data-accion-lista="vaciar"]')) {
+    const ids = estado.datos.notas.filter((n) => n.papelera).map((n) => n.id);
+    if (!ids.length || !confirm(`¿Borrar para siempre ${ids.length === 1 ? "la nota" : `las ${ids.length} notas`} de la papelera? No se puede deshacer.`)) return;
+    borrarDelTodo(ids);
+    return;
+  }
+  const t = e.target.closest("[data-nota]");
+  if (t) abrirNota(t.dataset.nota);
+});
+
+function borrarDelTodo(ids) {
+  const set = new Set(ids);
+  estado.datos.notas = estado.datos.notas.filter((n) => !set.has(n.id));
+  if (set.has(notaAbierta)) cerrarNota();
+  guardar();
+  pintarTodo();
+  mostrarToast(ids.length === 1 ? "Nota borrada" : `${ids.length} notas borradas`);
+}
+
+// ---------- la nota abierta ----------
+const editor = crearEditor($("#nota-contenido"), $("#barra-formato"), {
+  alCambiar: (md) => {
+    const n = buscarNota(notaAbierta);
+    if (!n || n.md === md) return;
+    n.md = md;
+    tocar(n);
+  },
+});
+
+function tocar(n) {
+  n.editada = Date.now();
+  guardar();
+  pintarLista();
+  $("#nota-pie").textContent = pieNota(n);
+}
+
+const pieNota = (n) => `Creada ${cuando(n.creada)} · editada ${cuando(n.editada)}`;
+
+function abrirNota(id, { enfocar = null } = {}) {
+  if (notaAbierta && notaAbierta !== id) { editor.vaciar(); descartarSiVacia(notaAbierta); }
+  const n = buscarNota(id);
+  if (!n) return;
+  notaAbierta = id;
+  guardarPreferencia("abierta", id);
+  pintarHoja({ recargar: true });
+  pintarLista();
+  mostrarPanel("hoja");
+  if (enfocar === "titulo") $("#nota-titulo").focus();
+  else if (enfocar === "contenido") editor.enfocar(true);
+}
+
+function cerrarNota() {
+  if (!notaAbierta) return;
+  editor.vaciar();
+  descartarSiVacia(notaAbierta);
+  notaAbierta = null;
+  guardarPreferencia("abierta", null);
+  pintarHoja();
+  pintarLista();
+}
+
+// Una nota nueva que quedó vacía no se guarda.
+function descartarSiVacia(id) {
+  const n = buscarNota(id);
+  if (n && n.nueva && !n.titulo.trim() && !n.md.trim()) {
+    estado.datos.notas = estado.datos.notas.filter((x) => x.id !== id);
+    guardar();
+    pintarLateral();
+  } else if (n?.nueva) {
+    delete n.nueva;
+    guardar();
+  }
+}
+
+function opcionesCuadernos(seleccionado, { excluir = null, vacio = null } = {}) {
+  const ex = excluir ? descendientes(excluir) : new Set();
+  const filas = vacio ? [`<option value="">${vacio}</option>`] : [];
+  const rama = (padreId, nivel) => {
+    for (const c of hijos(padreId)) {
+      if (ex.has(c.id)) continue;
+      if (c.archivado && c.id !== seleccionado && !descendientes(c.id).has(seleccionado)) continue;
+      filas.push(`<option value="${c.id}" ${c.id === seleccionado ? "selected" : ""}>${" ".repeat(nivel)}${escapar(c.nombre)}</option>`);
+      rama(c.id, nivel + 1);
+    }
+  };
+  rama(null, 0);
+  return filas.join("");
+}
+
+function pintarHoja({ recargar = false } = {}) {
+  const n = notaAbierta && buscarNota(notaAbierta);
+  $("#hoja-vacia").classList.toggle("oculto", !!n);
+  $("#hoja-nota").classList.toggle("oculto", !n);
+  if (!n) return;
+  const enPapelera = !!n.papelera;
+  $("#hoja-nota").classList.toggle("en-papelera", enPapelera);
+  $("#nota-cuaderno").innerHTML = opcionesCuadernos(n.cuadernoId);
+  $("#nota-cuaderno").disabled = enPapelera;
+  if (document.activeElement !== $("#nota-titulo")) $("#nota-titulo").value = n.titulo;
+  $("#nota-titulo").readOnly = enPapelera;
+  $("#boton-fijar").setAttribute("aria-pressed", String(!!n.fijada));
+  $("#boton-fijar").title = n.fijada ? "Quitar de fijadas" : "Fijar arriba";
+  pintarEtiquetasNota();
+  pintarChipRecordatorio();
+  if (recargar) editor.poner(n.md);
+  $("#nota-contenido").contentEditable = String(!enPapelera);
+  $("#nota-pie").textContent = enPapelera ? `En la papelera desde ${cuando(n.papelera)} · restáurala para editarla` : pieNota(n);
+}
+
+function pintarEtiquetasNota() {
+  const n = buscarNota(notaAbierta);
+  $("#lista-etiquetas-nota").innerHTML = n.etiquetas.map((e) => `<span class="etiqueta-nota">#${escapar(e)}<button type="button" data-quitar-etiqueta="${escapar(e)}" aria-label="Quitar ${escapar(e)}">×</button></span>`).join("");
+  $("#sugerencias-etiquetas").innerHTML = todasLasEtiquetas().filter(([e]) => !n.etiquetas.includes(e)).map(([e]) => `<option value="${escapar(e)}">`).join("");
+}
+
+function pintarChipRecordatorio() {
+  const n = buscarNota(notaAbierta);
+  const chip = $("#nota-recordatorio");
+  const r = n?.recordatorio;
+  $("#boton-recordatorio").setAttribute("aria-pressed", String(!!r && !r.hecho));
+  if (!r) { chip.classList.add("oculto"); return; }
+  const hoy = hoyISO();
+  chip.className = `chip-recordatorio ${r.hecho ? "hecho" : r.fecha < hoy ? "vencido" : r.fecha === hoy ? "hoy" : ""}`;
+  chip.innerHTML = `<label><input type="checkbox" id="chip-hecho" ${r.hecho ? "checked" : ""}> ${icono("recordatorios")}
+    <span>${escapar(fechaRelativa(r.fecha)[0].toUpperCase() + fechaRelativa(r.fecha).slice(1))}${r.hora ? `, ${escapar(horaBonita(r.hora))}` : ""}${r.hecho ? " · hecho" : ""}</span></label>
+    <button type="button" class="enlace" data-cambiar-recordatorio>Cambiar</button>`;
+}
+
+$("#nota-recordatorio").addEventListener("change", (e) => {
+  if (e.target.id !== "chip-hecho") return;
+  const n = buscarNota(notaAbierta);
+  n.recordatorio = { ...n.recordatorio, hecho: e.target.checked };
+  guardar();
+  pintarChipRecordatorio();
+  pintarLateral();
+  pintarLista();
+});
+$("#nota-recordatorio").addEventListener("click", (e) => { if (e.target.closest("[data-cambiar-recordatorio]")) abrirRecordatorio(); });
+
+$("#nota-titulo").addEventListener("input", (e) => {
+  const n = buscarNota(notaAbierta);
+  if (!n || n.papelera) return;
+  n.titulo = e.target.value;
+  tocar(n);
+});
+$("#nota-titulo").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); editor.enfocar(false); }
+});
+
+$("#nota-cuaderno").addEventListener("change", (e) => {
+  const n = buscarNota(notaAbierta);
+  n.cuadernoId = e.target.value;
+  guardarPreferencia("ultimoCuaderno", n.cuadernoId);
+  tocar(n);
+  pintarLateral();
+  mostrarToast(`Movida a ${ruta(n.cuadernoId).join(" › ")}`);
+});
+
+// Etiquetas: Enter o coma para agregar.
+function agregarEtiqueta(texto) {
+  const n = buscarNota(notaAbierta);
+  const e = texto.replace(/^#+/, "").trim().replace(/\s+/g, "-").toLowerCase().slice(0, 40);
+  if (!e || n.etiquetas.includes(e)) return;
+  n.etiquetas.push(e);
+  tocar(n);
+  pintarEtiquetasNota();
+  pintarLateral();
+}
+$("#nueva-etiqueta").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === ",") {
+    e.preventDefault();
+    agregarEtiqueta(e.target.value);
+    e.target.value = "";
+  } else if (e.key === "Backspace" && !e.target.value) {
+    const n = buscarNota(notaAbierta);
+    if (n.etiquetas.length) { n.etiquetas.pop(); tocar(n); pintarEtiquetasNota(); pintarLateral(); }
+  }
+});
+$("#nueva-etiqueta").addEventListener("change", (e) => {
+  // Elegida de las sugerencias.
+  if (e.target.value && todasLasEtiquetas().some(([x]) => x === e.target.value)) { agregarEtiqueta(e.target.value); e.target.value = ""; }
+});
+$("#nueva-etiqueta").addEventListener("blur", (e) => { if (e.target.value.trim()) { agregarEtiqueta(e.target.value); e.target.value = ""; } });
+$("#nota-etiquetas").addEventListener("click", (e) => {
+  const q = e.target.closest("[data-quitar-etiqueta]");
+  if (!q) return;
+  const n = buscarNota(notaAbierta);
+  n.etiquetas = n.etiquetas.filter((x) => x !== q.dataset.quitarEtiqueta);
+  tocar(n);
+  pintarEtiquetasNota();
+  pintarLateral();
+  if (vista.tipo === "etiqueta" && !vistaValida()) irA({ tipo: "todas" });
+});
+
+$("#boton-fijar").addEventListener("click", () => {
+  const n = buscarNota(notaAbierta);
+  n.fijada = !n.fijada;
+  guardar();
+  pintarHoja();
+  pintarLateral();
+  pintarLista();
+});
+
+$("#boton-volver").addEventListener("click", () => {
+  if (history.state?.panel === "hoja") history.back();
+  else { cerrarNota(); mostrarPanel("lista"); }
+});
+
+// Menú ⋯
+$("#boton-mas").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const n = buscarNota(notaAbierta);
+  const m = $("#menu-nota");
+  $('[data-menu="papelera"]', m).textContent = n.papelera ? "Restaurar" : "Mover a la papelera";
+  m.classList.toggle("oculto");
+});
+document.addEventListener("click", (e) => { if (!e.target.closest("#menu-nota")) $("#menu-nota").classList.add("oculto"); });
+$("#menu-nota").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-menu]");
+  if (!b) return;
+  $("#menu-nota").classList.add("oculto");
+  editor.vaciar();
+  const n = buscarNota(notaAbierta);
+  switch (b.dataset.menu) {
+    case "duplicar": {
+      const copia = { ...clonar(n), id: nuevoId(), titulo: `${tituloDe(n)} (copia)`, creada: Date.now(), editada: Date.now(), fijada: false, recordatorio: null };
+      delete copia.nueva;
+      estado.datos.notas.push(copia);
+      guardar();
+      pintarLateral();
+      abrirNota(copia.id);
+      mostrarToast("Nota duplicada");
+      break;
+    }
+    case "markdown": descargar(`${nombreArchivo(tituloDe(n))}.md`, markdownDe(n), "text/markdown"); break;
+    case "copiar":
+      try { await navigator.clipboard.writeText(markdownDe(n)); mostrarToast("Copiada en Markdown"); } catch { mostrarToast("No se pudo copiar"); }
+      break;
+    case "papelera":
+      if (n.papelera) { n.papelera = null; guardar(); pintarTodo({ recargarHoja: true }); mostrarToast("Nota restaurada"); }
+      else moverAPapelera(n);
+      break;
+  }
+});
+
+function moverAPapelera(n) {
+  delete n.nueva;
+  n.papelera = Date.now();
+  guardar();
+  cerrarNota();
+  mostrarPanel("lista");
+  pintarTodo();
+  mostrarToast("Nota en la papelera", { deshacer: () => { n.papelera = null; guardar(); pintarTodo(); abrirNota(n.id); } });
+}
+
+const markdownDe = (n) => `${n.titulo?.trim() ? `# ${n.titulo.trim()}\n\n` : ""}${n.etiquetas.length ? `${n.etiquetas.map((e) => `#${e}`).join(" ")}\n\n` : ""}${n.md}\n`;
+const nombreArchivo = (t) => t.replace(/[\\/:*?"<>|#]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "nota";
+
+// ---------- nueva nota ----------
+function nuevaNota() {
+  let cuadernoId = preferencia("ultimoCuaderno", "ideas");
+  const etiquetas = [];
+  if (vista.tipo === "cuaderno" && !busqueda) cuadernoId = vista.id;
+  if (vista.tipo === "etiqueta" && !busqueda) etiquetas.push(vista.id);
+  if (!buscarCuaderno(cuadernoId)) cuadernoId = "ideas";
+  const ahora = Date.now();
+  const n = { id: nuevoId(), titulo: "", md: "", cuadernoId, etiquetas, fijada: vista.tipo === "fijadas", creada: ahora, editada: ahora, recordatorio: null, papelera: null, nueva: true };
+  estado.datos.notas.push(n);
+  if (vista.tipo === "papelera" || vista.tipo === "recordatorios") irA({ tipo: "cuaderno", id: cuadernoId });
+  pintarLateral();
+  abrirNota(n.id, { enfocar: "titulo" });
+}
+$("#boton-nueva-nota").addEventListener("click", nuevaNota);
+
+// ---------- recordatorio ----------
+$("#boton-recordatorio").addEventListener("click", abrirRecordatorio);
+function abrirRecordatorio() {
+  const n = buscarNota(notaAbierta);
+  if (!n || n.papelera) return;
+  const f = $("#form-recordatorio");
+  f.fecha.value = n.recordatorio?.fecha || sumarDias(hoyISO(), 1);
+  f.hora.value = n.recordatorio?.hora || "";
+  $("#boton-quitar-recordatorio").classList.toggle("oculto", !n.recordatorio);
+  const p = "Notification" in window ? Notification.permission : "no";
+  $("#permiso-recordatorio").innerHTML = p === "default"
+    ? `<button type="button" class="enlace" data-accion-app="notificaciones">Permitir notificaciones</button> para que el aviso salga aunque estés en otra pestaña.`
+    : p === "denied" ? "Las notificaciones están bloqueadas en este navegador: el recordatorio se ve en la app y en Inicio." : "";
+  $("#dialogo-recordatorio").showModal();
+}
+$("#atajos-recordatorio").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-dias]");
+  if (b) $("#form-recordatorio").fecha.value = sumarDias(hoyISO(), Number(b.dataset.dias));
+});
+$("#form-recordatorio").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const n = buscarNota(notaAbierta);
+  if (!f.fecha.value) return;
+  n.recordatorio = { fecha: f.fecha.value, hora: f.hora.value || null, hecho: false };
+  delete n.nueva;
+  guardar();
+  $("#dialogo-recordatorio").close();
+  pintarChipRecordatorio();
+  pintarLateral();
+  pintarLista();
+  mostrarToast(`Te recuerdo ${fechaRelativa(n.recordatorio.fecha)}${n.recordatorio.hora ? ` a las ${horaBonita(n.recordatorio.hora)}` : ""}`);
+});
+$("#boton-quitar-recordatorio").addEventListener("click", () => {
+  const n = buscarNota(notaAbierta);
+  n.recordatorio = null;
+  guardar();
+  $("#dialogo-recordatorio").close();
+  pintarChipRecordatorio();
+  pintarLateral();
+  pintarLista();
+});
+
+// Avisos a la hora (con la app abierta o en segundo plano). Cada recordatorio avisa una vez por dispositivo.
+async function revisarRecordatorios() {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const avisados = new Set(preferencia("avisados", []));
+  const ahora = new Date();
+  const hoy = hoyISO(ahora);
+  const hhmm = `${String(ahora.getHours()).padStart(2, "0")}:${String(ahora.getMinutes()).padStart(2, "0")}`;
+  for (const n of recordatoriosPendientes()) {
+    const r = n.recordatorio;
+    const clave = `${n.id}|${r.fecha}|${r.hora || ""}`;
+    if (avisados.has(clave)) continue;
+    // Sin hora: avisa desde las 8 a. m. del día.
+    const toca = r.fecha < hoy || (r.fecha === hoy && hhmm >= (r.hora || "08:00"));
+    if (!toca) continue;
+    avisados.add(clave);
+    const titulo = tituloDe(n);
+    const cuerpo = textoPlano(n.md).replace(/\s+/g, " ").trim().slice(0, 120) || ruta(n.cuadernoId).join(" › ");
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (reg) await reg.showNotification(titulo, { body: cuerpo, tag: clave, data: { nota: n.id }, icon: "img/icono-192.png" });
+      else new Notification(titulo, { body: cuerpo, tag: clave });
+    } catch {}
+  }
+  guardarPreferencia("avisados", [...avisados].slice(-300));
+}
+
+// ---------- cuadernos ----------
+let cuadernoEditando = null;
+let colorElegido = COLORES[0];
+$("#boton-nuevo-cuaderno").addEventListener("click", () => abrirCuaderno(null));
+
+function abrirCuaderno(id) {
+  cuadernoEditando = id;
+  const c = id ? buscarCuaderno(id) : null;
+  const f = $("#form-cuaderno");
+  f.reset();
+  $("#titulo-cuaderno").textContent = c ? "Editar cuaderno" : "Nuevo cuaderno";
+  f.nombre.value = c?.nombre || "";
+  const padre = c ? c.padreId || "" : vista.tipo === "cuaderno" ? vista.id : "";
+  $("#cuaderno-padre").innerHTML = opcionesCuadernos(padre, { excluir: id, vacio: "— Ninguno (arriba del todo)" });
+  colorElegido = c?.color || (padre ? buscarCuaderno(padre)?.color : null) || COLORES[6];
+  pintarColores();
+  const deSemestre = !!c?.origen;
+  f.nombre.readOnly = deSemestre;
+  $("#cuaderno-padre").disabled = deSemestre;
+  const n = c ? notasVivas().filter((x) => descendientes(c.id).has(x.cuadernoId)).length : 0;
+  $("#ayuda-cuaderno").textContent = deSemestre
+    ? "Viene de Semestre: el nombre y el lugar se cambian allá. Aquí puedes cambiarle el color."
+    : c && CUADERNOS_INICIALES().some((x) => x.id === c.id) ? "Es uno de los cuadernos de partida; puedes renombrarlo." : "";
+  $("#boton-borrar-cuaderno").classList.toggle("oculto", !c || deSemestre);
+  $("#boton-borrar-cuaderno").dataset.notas = n;
+  $("#error-cuaderno").textContent = "";
+  $("#dialogo-cuaderno").showModal();
+  if (!c) f.nombre.focus();
+}
+
+function pintarColores() {
+  $("#cuaderno-colores").innerHTML = COLORES.map((x) => `<button type="button" class="color-opcion" style="background:${x}" data-color="${x}" aria-pressed="${x === colorElegido}" aria-label="Color ${x}"></button>`).join("");
+}
+$("#cuaderno-colores").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-color]");
+  if (b) { colorElegido = b.dataset.color; pintarColores(); }
+});
+
+$("#form-cuaderno").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const nombre = f.nombre.value.trim();
+  const padreId = $("#cuaderno-padre").value || null;
+  if (!nombre) { $("#error-cuaderno").textContent = "Ponle nombre."; return; }
+  const repetido = estado.datos.cuadernos.some((c) => c.id !== cuadernoEditando && (c.padreId || null) === padreId && normalizar(c.nombre) === normalizar(nombre) && !c.archivado);
+  if (repetido) { $("#error-cuaderno").textContent = "Ya hay un cuaderno con ese nombre ahí."; return; }
+  if (cuadernoEditando) {
+    const c = buscarCuaderno(cuadernoEditando);
+    if (!c.origen) { c.nombre = nombre; c.padreId = padreId; }
+    c.color = colorElegido;
+  } else {
+    const c = { id: nuevoId(), nombre, padreId, color: colorElegido, orden: hijos(padreId).length };
+    estado.datos.cuadernos.push(c);
+    if (padreId) plegados.delete(padreId);
+    cuadernoEditando = c.id;
+  }
+  guardar();
+  $("#dialogo-cuaderno").close();
+  irA({ tipo: "cuaderno", id: cuadernoEditando });
+  if (notaAbierta) pintarHoja();
+});
+
+$("#boton-borrar-cuaderno").addEventListener("click", () => {
+  const c = buscarCuaderno(cuadernoEditando);
+  if (!c) return;
+  const ids = descendientes(c.id);
+  const notas = notasVivas().filter((n) => ids.has(n.cuadernoId));
+  const destino = c.padreId || "ideas";
+  const texto = notas.length
+    ? `¿Borrar «${c.nombre}»${ids.size > 1 ? " y los cuadernos que tiene adentro" : ""}? Sus ${notas.length} ${notas.length === 1 ? "nota pasa" : "notas pasan"} a «${buscarCuaderno(destino).nombre}».`
+    : `¿Borrar «${c.nombre}»${ids.size > 1 ? " y los cuadernos que tiene adentro" : ""}?`;
+  if (!confirm(texto)) return;
+  for (const n of estado.datos.notas) if (ids.has(n.cuadernoId)) n.cuadernoId = destino;
+  const fijos = new Set(CUADERNOS_INICIALES().map((x) => x.id));
+  // Los de partida no se borran del todo (volverían a aparecer en otro dispositivo): se archivan.
+  estado.datos.cuadernos = estado.datos.cuadernos.filter((x) => !ids.has(x.id) || fijos.has(x.id) || x.origen);
+  for (const x of estado.datos.cuadernos) if (ids.has(x.id)) x.archivado = true;
+  guardar();
+  $("#dialogo-cuaderno").close();
+  irA({ tipo: "cuaderno", id: destino });
+});
+
+// ---------- búsqueda ----------
+let temporizadorBusqueda;
+$("#campo-buscar").addEventListener("input", (e) => {
+  clearTimeout(temporizadorBusqueda);
+  temporizadorBusqueda = setTimeout(() => {
+    busqueda = e.target.value.trim();
+    mostrarPanel("lista");
+    pintarLateral();
+    pintarLista();
+  }, 120);
+});
+$("#campo-buscar").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.target.value = ""; busqueda = ""; pintarLateral(); pintarLista(); e.target.blur(); }
+  if (e.key === "Enter") { const p = $("#notas [data-nota]"); if (p) abrirNota(p.dataset.nota); }
+});
+
+// Atajos: N nueva nota, / buscar.
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.activeElement?.closest?.("input, textarea, select, [contenteditable='true'], dialog[open]")) return;
+  if (e.key === "n" || e.key === "N") { e.preventDefault(); nuevaNota(); }
+  else if (e.key === "/") { e.preventDefault(); $("#campo-buscar").focus(); }
+});
+
+$("#boton-menu").addEventListener("click", () => {
+  document.body.dataset.panel = document.body.dataset.panel === "lateral" ? "lista" : "lateral";
+});
+// En el celular, tocar fuera del panel de cuadernos lo cierra.
+$("main").addEventListener("click", (e) => {
+  if (document.body.dataset.panel === "lateral" && !e.target.closest("#lateral")) document.body.dataset.panel = "lista";
+});
+
+// ---------- pintar todo ----------
+function pintarTodo({ recargarHoja = false } = {}) {
+  if (!vistaValida()) vista = { tipo: "todas" };
+  if (notaAbierta && !buscarNota(notaAbierta)) { notaAbierta = null; recargarHoja = false; }
+  pintarLateral();
+  pintarLista();
+  pintarHoja({ recargar: recargarHoja });
+}
+
+// ---------- estado de sincronización ----------
+const TEXTO_SYNC = {
+  [ESTADOS.SIN_CONFIGURAR]: "Sin conectar",
+  [ESTADOS.BLOQUEADO]: "Falta contraseña",
+  [ESTADOS.SINCRONIZADO]: "Sincronizado",
+  [ESTADOS.PENDIENTE]: "Guardando…",
+  [ESTADOS.SINCRONIZANDO]: "Sincronizando…",
+  [ESTADOS.ERROR]: "Error",
+  [ESTADOS.SIN_CONEXION]: "Sin conexión",
+};
+
+function pintarEstadoSync(e, mensaje) {
+  const b = $("#boton-sync");
+  b.dataset.estado = e;
+  $(".texto", b).textContent = TEXTO_SYNC[e] || e;
+  b.title = mensaje || TEXTO_SYNC[e] || "";
+  const avisos = $("#avisos");
+  if (e === ESTADOS.ERROR) {
+    avisos.innerHTML = `<div class="aviso alerta"><p><b>No se pudo sincronizar.</b> ${escapar(mensaje)} Tus notas siguen guardadas en este dispositivo.</p>
+      <button class="boton" data-accion-app="reintentar">Reintentar</button></div>`;
+  } else if (e === ESTADOS.BLOQUEADO) {
+    avisos.innerHTML = `<div class="aviso alerta"><p>${escapar(mensaje || "Escribe tu contraseña de cifrado para sincronizar en este dispositivo.")}</p>
+      <button class="boton primario" data-accion-app="desbloquear">Escribir contraseña</button></div>`;
+  } else if (e === ESTADOS.SIN_CONFIGURAR && !preferencia("aviso-sync-oculto", false)) {
+    avisos.innerHTML = `<div class="aviso"><p>Tus notas están guardadas solo en este dispositivo. Conecta tu repo privado de GitHub para tenerlas también en el PC o el celular.</p>
+      <button class="boton primario" data-accion-app="conectar">Conectar</button>
+      <button class="boton fantasma" data-accion-app="ocultar-aviso-sync">Después</button></div>`;
+  } else avisos.innerHTML = "";
+  if ($("#dialogo-ajustes").open) pintarAjustesSync();
+}
+
+// ---------- toast ----------
+let temporizadorToast;
+function mostrarToast(texto, { deshacer = null } = {}) {
+  document.querySelector(".toast")?.remove();
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.setAttribute("role", "status");
+  t.innerHTML = `<span>${escapar(texto)}</span>${deshacer ? `<button>Deshacer</button>` : ""}`;
+  if (deshacer) $("button", t).onclick = () => { deshacer(); t.remove(); };
+  (document.querySelector("dialog[open]") || document.body).append(t);
+  clearTimeout(temporizadorToast);
+  temporizadorToast = setTimeout(() => t.remove(), deshacer ? 6000 : 3500);
+}
+
+ganchos.guardar = guardar;
+ganchos.pintar = () => pintarTodo();
+ganchos.toast = mostrarToast;
+
+// ---------- clics generales ----------
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-accion-app]");
+  if (b) {
+    switch (b.dataset.accionApp) {
+      case "conectar": abrirConectar(); break;
+      case "desbloquear": sync.sincronizar({ interactivo: true }); break;
+      case "reintentar": case "sincronizar-ya": sync.sincronizar({ interactivo: true }); break;
+      case "olvidar-clave":
+        if (confirm("¿Olvidar la contraseña en este dispositivo? Se pedirá otra vez al sincronizar.")) sync.olvidarContrasena();
+        break;
+      case "ocultar-aviso-sync": guardarPreferencia("aviso-sync-oculto", true); $("#avisos").innerHTML = ""; break;
+      case "desconectar":
+        if (confirm("¿Desconectar este dispositivo de GitHub? Las notas siguen aquí y en GitHub; solo deja de sincronizar.")) sync.desconectar();
+        break;
+      case "notificaciones": pedirNotificaciones(); break;
+    }
+  }
+  if (e.target.matches("[data-cerrar]")) e.target.closest("dialog").close();
+});
+
+// Cerrar un diálogo tocando el fondo oscuro.
+document.querySelectorAll("dialog").forEach((d) =>
+  d.addEventListener("click", (e) => {
+    if (e.target !== d) return;
+    const r = d.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+  })
+);
+
+// ---------- ajustes ----------
+$("#boton-ajustes").addEventListener("click", abrirAjustes);
+$("#boton-sync").addEventListener("click", () => {
+  if (sync.estado === ESTADOS.SIN_CONFIGURAR) abrirConectar();
+  else sync.sincronizar({ interactivo: true });
+});
+
+async function abrirAjustes() {
+  $("#version").textContent = VERSION;
+  pintarAjustesApariencia();
+  $("#ajuste-materias").checked = estado.datos.ajustes.materias !== false;
+  pintarAjustesSync();
+  pintarAjustesNotificaciones();
+  $("#dialogo-ajustes").showModal();
+  const sem = await leerSemestre();
+  const n = sem ? sem.semestres.reduce((s, x) => s + x.materias.filter((m) => !m.cancelada).length, 0) : 0;
+  $("#info-materias").textContent = sem
+    ? `Semestre está en este dispositivo: ${n} ${n === 1 ? "materia" : "materias"} en ${sem.semestres.length} ${sem.semestres.length === 1 ? "semestre" : "semestres"}. Quedan dentro de Universidad.`
+    : "Semestre no está en este dispositivo (o aún no tiene datos). Los cuadernos que se crearon en otro llegan al sincronizar.";
+}
+
+function pintarAjustesApariencia() {
+  const a = estado.datos.ajustes;
+  for (const b of $("#opciones-tema").children) b.setAttribute("aria-pressed", String(b.dataset.tema === temaDispositivo()));
+  $("#opciones-estilo").innerHTML = ESTILOS.map((x) => `<button type="button" class="estilo-opcion" data-estilo="${x.id}" aria-pressed="${x.id === a.estilo}">
+    <span class="mini" style="background:${x.muestra[0]}" aria-hidden="true"><i style="background:${x.muestra[1]}"></i><i style="background:${x.muestra[2]}"></i><i style="background:${x.muestra[3]}"></i></span>
+    <span class="nombre-estilo" style="font-family:${x.letra};font-weight:${x.peso}">${x.nombre}</span></button>`).join("");
+}
+
+function pintarAjustesNotificaciones() {
+  const p = "Notification" in window ? Notification.permission : "no-disponible";
+  const textos = {
+    granted: "Notificaciones activadas: los recordatorios te avisan a la hora en este dispositivo.",
+    denied: "Notificaciones bloqueadas en este navegador. Los recordatorios se ven en la app y en Inicio.",
+    default: "Permite las notificaciones para que los recordatorios te avisen a la hora.",
+    "no-disponible": "Este navegador no permite notificaciones; los recordatorios se ven en la app y en Inicio.",
+  };
+  $("#info-notificaciones").textContent = textos[p];
+  $("#boton-notificaciones").classList.toggle("oculto", p !== "default");
+}
+
+async function pedirNotificaciones() {
+  try { await Notification.requestPermission(); } catch {}
+  pintarAjustesNotificaciones();
+  if ($("#dialogo-recordatorio").open) $("#permiso-recordatorio").textContent = Notification.permission === "granted" ? "Notificaciones activadas." : "";
+  revisarRecordatorios();
+}
+
+$("#opciones-tema").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tema]");
+  if (!b) return;
+  try { localStorage.setItem(K_TEMA, b.dataset.tema); } catch {}
+  aplicarApariencia();
+  pintarAjustesApariencia();
+});
+
+$("#opciones-estilo").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-estilo]");
+  if (!b) return;
+  estado.datos.ajustes.estilo = b.dataset.estilo;
+  aplicarApariencia();
+  pintarAjustesApariencia();
+  guardar();
+});
+
+$("#ajuste-materias").addEventListener("change", async (e) => {
+  estado.datos.ajustes.materias = e.target.checked;
+  guardar();
+  if (e.target.checked) await traerMaterias();
+});
+
+function pintarAjustesSync() {
+  const c = sync.config;
+  const info = $("#info-sync");
+  const botones = $("#botones-sync");
+  if (!c) {
+    info.textContent = "No está conectada. Las notas viven solo en este dispositivo.";
+    botones.innerHTML = `<button class="boton primario" data-accion-app="conectar">Conectar con GitHub</button>`;
+    return;
+  }
+  const cuandoSync = sync.ultimaSincronizacion ? new Date(sync.ultimaSincronizacion).toLocaleString("es-CO") : "aún no";
+  info.innerHTML = `Conectada a <code>${escapar(c.usuario)}/${escapar(c.repo)}</code> · ${escapar(TEXTO_SYNC[sync.estado])} · última revisión: ${escapar(cuandoSync)}`;
+  botones.innerHTML = `
+    <button class="boton" data-accion-app="sincronizar-ya">Sincronizar ahora</button>
+    ${sync.estado === ESTADOS.BLOQUEADO ? `<button class="boton" data-accion-app="desbloquear">Escribir contraseña</button>` : ""}
+    <button class="boton" data-accion-app="conectar">Cambiar conexión</button>
+    <button class="boton" data-accion-app="olvidar-clave">Olvidar contraseña aquí</button>
+    <button class="boton peligro" data-accion-app="desconectar">Desconectar</button>`;
+}
+
+// ---------- conectar / contraseña ----------
+function abrirConectar() {
+  const f = $("#form-conectar");
+  const c = sync.config;
+  if (c) { f.usuario.value = c.usuario; f.repo.value = c.repo; }
+  $("#error-conectar").textContent = "";
+  $("#dialogo-conectar").showModal();
+}
+
+$("#form-conectar").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const boton = $("#boton-conectar-ok");
+  boton.disabled = true;
+  boton.textContent = "Probando…";
+  $("#error-conectar").textContent = "";
+  try {
+    $("#dialogo-conectar").close();
+    await sync.configurar({ usuario: f.usuario.value, repo: f.repo.value, token: f.token.value });
+    f.token.value = "";
+    if (sync.estado === ESTADOS.SINCRONIZADO) mostrarToast("Conectado con GitHub");
+  } catch (err) {
+    $("#error-conectar").textContent = err.message || String(err);
+    $("#dialogo-conectar").showModal();
+  } finally {
+    boton.disabled = false;
+    boton.textContent = "Conectar";
+  }
+});
+
+function pedirContrasena({ isNew }) {
+  return new Promise((resolver) => {
+    const dlg = $("#dialogo-desbloquear");
+    const f = $("#form-desbloquear");
+    f.reset();
+    $("#titulo-contrasena").textContent = isNew ? "Crea una contraseña de cifrado" : "Escribe tu contraseña de cifrado";
+    $("#texto-contrasena").textContent = isNew
+      ? "Cifra tus notas antes de subirlas a GitHub. Usa la misma en el PC y en el celular. Si la pierdes, no se pueden recuperar."
+      : "Es la contraseña con la que cifraste tus notas en tu otro dispositivo.";
+    $("#repetir-contrasena").classList.toggle("oculto", !isNew);
+    f.repetir.required = !!isNew;
+    $("#error-desbloquear").textContent = "";
+    const terminar = (valor) => {
+      f.removeEventListener("submit", enviar);
+      dlg.removeEventListener("close", cerrar);
+      if (dlg.open) dlg.close();
+      resolver(valor);
+    };
+    const enviar = (e) => {
+      e.preventDefault();
+      if (isNew && f.contrasena.value.length < 8) { $("#error-desbloquear").textContent = "Usa al menos 8 caracteres."; return; }
+      if (isNew && f.contrasena.value !== f.repetir.value) { $("#error-desbloquear").textContent = "Las contraseñas no coinciden."; return; }
+      terminar(f.contrasena.value);
+    };
+    const cerrar = () => terminar(null);
+    f.addEventListener("submit", enviar);
+    dlg.addEventListener("close", cerrar);
+    dlg.showModal();
+    f.contrasena.focus();
+  });
+}
+
+// ---------- respaldo y exportar ----------
+function descargar(nombre, contenido, tipo) {
+  const blob = contenido instanceof Blob ? contenido : new Blob([contenido], { type: tipo });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = nombre;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const fechaArchivo = () => new Date().toISOString().slice(0, 10);
+
+$("#boton-exportar").addEventListener("click", () => {
+  editor.vaciar();
+  descargar(`notas-respaldo-${fechaArchivo()}.json`,
+    JSON.stringify({ app: "notas", version: VERSION, exportado: new Date().toISOString(), datos: estado.datos }, null, 2), "application/json");
+});
+
+// Todas las notas como archivos .md en carpetas por cuaderno (sirve para abrirlas en Obsidian u otro editor).
+$("#boton-exportar-md").addEventListener("click", () => {
+  editor.vaciar();
+  const usados = new Set();
+  const archivos = notasVivas().map((n) => {
+    const carpeta = ruta(n.cuadernoId).map(nombreArchivo).join("/");
+    let nombre = `${carpeta}/${nombreArchivo(tituloDe(n))}.md`;
+    for (let i = 2; usados.has(nombre); i++) nombre = `${carpeta}/${nombreArchivo(tituloDe(n))} ${i}.md`;
+    usados.add(nombre);
+    return { nombre, contenido: markdownDe(n), fecha: new Date(n.editada) };
+  });
+  if (!archivos.length) { mostrarToast("Aún no hay notas para descargar."); return; }
+  descargar(`notas-${fechaArchivo()}.zip`, zip(archivos), "application/zip");
+});
+
+$("#archivo-importar").addEventListener("change", async (e) => {
+  const archivo = e.target.files[0];
+  e.target.value = "";
+  if (!archivo) return;
+  try {
+    const json = JSON.parse(await archivo.text());
+    const nuevos = json.app === "notas" ? json.datos : json;
+    if (!nuevos || !Array.isArray(nuevos.notas)) throw new Error("formato");
+    if (!confirm("Esto reemplaza todas las notas actuales por las del respaldo. ¿Seguir?")) return;
+    const antes = clonar(estado.datos);
+    estado.datos = normalizarDatos(nuevos);
+    notaAbierta = null;
+    guardar();
+    aplicarApariencia();
+    pintarTodo();
+    $("#dialogo-ajustes").close();
+    mostrarToast("Respaldo restaurado", { deshacer: () => { estado.datos = antes; guardar(); pintarTodo(); } });
+  } catch {
+    mostrarToast("Ese archivo no es un respaldo de Notas.");
+  }
+});
+
+// ---------- materias de Semestre ----------
+async function traerMaterias() {
+  if (estado.datos.ajustes.materias === false) return;
+  const sem = await leerSemestre();
+  if (aplicarMaterias(estado.datos, sem)) {
+    guardar();
+    pintarLateral();
+    if (notaAbierta) pintarHoja();
+  }
+}
+
+// Lo que lleva más de 30 días en la papelera se borra.
+function limpiarPapelera() {
+  const limite = Date.now() - DIAS_PAPELERA * 864e5;
+  const antes = estado.datos.notas.length;
+  estado.datos.notas = estado.datos.notas.filter((n) => !n.papelera || n.papelera > limite);
+  if (estado.datos.notas.length !== antes) guardar();
+}
+
+// ---------- arranque ----------
+estado.datos = normalizarDatos(clonar(sync.datos));
+aplicarApariencia();
+limpiarPapelera();
+if (!vistaValida()) vista = { tipo: "todas" };
+// Abrir directo una nota (desde Inicio o un aviso): …/notas-app/#nota=<id>
+const pedida = new URLSearchParams(location.hash.slice(1)).get("nota");
+const recordada = pedida || (!movil() && preferencia("abierta", null));
+if (recordada && buscarNota(recordada)) notaAbierta = recordada;
+if (pedida) history.replaceState(null, "", location.pathname);
+pintarTodo({ recargarHoja: true });
+if (pedida && movil()) document.body.dataset.panel = "hoja";
+listo = true;
+pintarEstadoSync(sync.estado, sync.mensaje);
+sync.iniciar();
+traerMaterias();
+revisarRecordatorios();
+setInterval(revisarRecordatorios, 30000);
+
+// Al volver a la app: materias nuevas en Semestre, recordatorios y "hoy/ayer".
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") { editor.vaciar(); return; }
+  traerMaterias();
+  revisarRecordatorios();
+  if (!escribiendo()) { pintarLateral(); pintarLista(); }
+});
+window.addEventListener("pagehide", () => editor.vaciar());
+
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
