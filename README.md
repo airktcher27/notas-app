@@ -3,7 +3,7 @@
 Tus notas de la universidad, idiomas, lo que estás aprendiendo e ideas (como las de la tesis), ordenadas por **cuadernos** y **etiquetas**, con **recordatorios**.
 Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza cifrada con un repo privado de GitHub, igual que tus otras apps.
 
-**Versión 0.1.0**
+**Versión 0.1.1**
 
 ## Qué hace
 

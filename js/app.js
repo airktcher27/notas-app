@@ -7,7 +7,7 @@ import { zip } from "./zip.js";
 import {
   VERSION, ESQUEMA, estado, ganchos, $, $$, escapar, clonar, nuevoId, normalizar, preferencia, guardarPreferencia,
   hoyISO, sumarDias, fechaRelativa, cuando, horaBonita, COLORES, CUADERNOS_INICIALES, buscarCuaderno, buscarNota,
-  notasVivas, hijos, descendientes, ruta, todasLasEtiquetas, textoPlano, tituloDe,
+  notasVivas, hijos, descendientes, ruta, todasLasEtiquetas, textoPlano, tituloDe, resumenDe,
 } from "./nucleo.js";
 
 // Estilos del sistema de diseño "Apps de Mateo" (los colores están en css/temas.css).
@@ -257,8 +257,7 @@ function notasDeLaVista() {
 
 function tarjetaNota(n, { mostrarCuaderno = true } = {}) {
   const titulo = tituloDe(n);
-  const plano = textoPlano(n.md).replace(/\s+/g, " ").trim();
-  const resumen = (n.titulo?.trim() ? plano : plano.slice(titulo.length).trim()).slice(0, 160);
+  const resumen = resumenDe(n);
   const c = buscarCuaderno(n.cuadernoId);
   const r = n.recordatorio;
   const hoy = hoyISO();

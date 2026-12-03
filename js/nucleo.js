@@ -1,6 +1,6 @@
 // Núcleo compartido: estado, utilidades, fechas y consultas sobre cuadernos y notas.
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.1";
 export const ESQUEMA = 1;
 
 export const estado = { datos: null };
@@ -155,5 +155,19 @@ export function textoPlano(md) {
 export function tituloDe(n) {
   if (n.titulo?.trim()) return n.titulo.trim();
   const primera = textoPlano(n.md).split("\n").map((l) => l.trim()).find(Boolean);
-  return primera ? primera.slice(0, 80) : "Sin título";
+  return primera ? recortar(primera, 160) : "Sin título";
+}
+
+// Corta en un espacio (nunca a mitad de palabra) y agrega "…".
+export function recortar(texto, max) {
+  if (texto.length <= max) return texto;
+  const corte = texto.lastIndexOf(" ", max);
+  return `${texto.slice(0, corte > max * 0.6 ? corte : max).trimEnd()}…`;
+}
+
+// Lo que va debajo del título en la lista: sin título propio, el texto desde la segunda línea.
+export function resumenDe(n) {
+  const lineas = textoPlano(n.md).split("\n").map((l) => l.trim()).filter(Boolean);
+  const resto = n.titulo?.trim() ? lineas : lineas.slice(1);
+  return recortar(resto.join(" ").replace(/\s+/g, " "), 180);
 }

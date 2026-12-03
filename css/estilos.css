@@ -281,7 +281,8 @@ main.tablero {
 }
 .tarjeta-nota:hover { border-color: color-mix(in srgb, var(--acento) 60%, var(--borde)); }
 .tarjeta-nota[aria-current="true"] { border-color: var(--acento); box-shadow: inset 3px 0 0 var(--acento); }
-.nota-titulo { font-weight: 650; font-size: 14.5px; display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.nota-titulo { font-weight: 650; font-size: 14.5px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
+.nota-titulo .fijada { margin-right: 5px; vertical-align: -2px; }
 .nota-titulo .fijada { color: var(--enlace); display: inline-flex; }
 .nota-titulo .fijada svg { width: 14px; height: 14px; }
 .nota-resumen { font-size: 13px; color: var(--texto-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
