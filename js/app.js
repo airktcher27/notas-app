@@ -1,4 +1,5 @@
 // Notas · arranque, cuadernos, lista, la nota abierta, recordatorios, sincronización y ajustes.
+import { abrirEstudiar } from "./umbral.js";
 import { crearDocumento, ESTADOS } from "./comun/documento.js";
 import { aRegistros, desdeRegistros } from "./registros.js";
 import { crearEditor } from "./editor.js";
@@ -640,6 +641,10 @@ $("#boton-nueva-nota").addEventListener("click", nuevaNota);
 
 // ---------- recordatorio ----------
 $("#boton-recordatorio").addEventListener("click", abrirRecordatorio);
+$("#boton-estudiar").addEventListener("click", () => {
+  const n = notaAbierta && buscarNota(notaAbierta);
+  abrirEstudiar({ tarea: n ? tituloDe(n) : "", toast: mostrarToast });
+});
 function abrirRecordatorio() {
   const n = buscarNota(notaAbierta);
   if (!n || n.papelera) return;
