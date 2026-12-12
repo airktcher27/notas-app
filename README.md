@@ -3,7 +3,7 @@
 Tus notas de la universidad, idiomas, lo que estás aprendiendo e ideas (como las de la tesis), ordenadas por **cuadernos** y **etiquetas**, con **recordatorios**.
 Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza cifrada con un repo privado de GitHub, igual que tus otras apps.
 
-**Versión 0.1.1**
+**Versión 0.2.1**
 
 ## Qué hace
 
@@ -17,6 +17,7 @@ Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza ci
 - **Recordatorios** con día y hora (opcional) en cada nota (la campana). La vista *Recordatorios* los agrupa en vencidos, hoy, próximos y hechos. Con las notificaciones permitidas te avisa a la hora; sin hora, a las 8 a. m. Salen también en **Inicio**: los de hoy en *Hoy* y los vencidos en *Recordatorios*.
 - **Fijadas** arriba, **búsqueda** en todas las notas (sin importar tildes; también busca por cuaderno y etiqueta). Atajos: <kbd>N</kbd> nueva nota, <kbd>/</kbd> buscar.
 - **Papelera** de 30 días, duplicar, copiar o descargar una nota en Markdown, y **descargar todo** como `.zip` de archivos `.md` en carpetas por cuaderno (se abre tal cual en Obsidian).
+- **Enlace directo a una nota:** `…/notas-app/#nota=<id>` la abre (lo usan Inicio y Eco, el buscador por significado), también con Notas ya abierta.
 - Los cinco estilos de tus apps (Sereno, Daylight, Panel, Gatitos y Tinta), cada uno en claro, oscuro o negro.
 
 ## Publicarla (una sola vez)

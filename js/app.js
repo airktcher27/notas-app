@@ -1158,6 +1158,14 @@ traerMaterias();
 revisarRecordatorios();
 setInterval(revisarRecordatorios, 30000);
 
+// Con Notas ya abierta, un enlace …/#nota=<id> (desde Eco o Inicio) abre esa nota.
+window.addEventListener("hashchange", () => {
+  const id = new URLSearchParams(location.hash.slice(1)).get("nota");
+  if (!id) return;
+  history.replaceState(null, "", location.pathname);
+  if (buscarNota(id)) abrirNota(id);
+});
+
 // Al volver a la app: materias nuevas en Semestre, recordatorios y "hoy/ayer".
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") { editor.vaciar(); return; }
