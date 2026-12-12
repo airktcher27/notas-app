@@ -61,6 +61,7 @@ function normalizarDatos(d) {
 }
 
 let listo = false;
+let baseHoja = null; // el texto de la nota abierta tal como se cargó en el editor (para notar choques con otro equipo)
 const sync = await crearDocumento({
   app: "notas",
   version: VERSION,
@@ -75,7 +76,30 @@ const sync = await crearDocumento({
       const antes = abierta ? abierta.md : null;
       estado.datos = normalizarDatos(clonar(sync.datos));
       aplicarApariencia();
-      pintarTodo({ recargarHoja: !escribiendo() && antes !== buscarNota(notaAbierta)?.md });
+      const nueva = notaAbierta && buscarNota(notaAbierta);
+      let recargar = !!nueva && antes !== nueva.md;
+      if (recargar && escribiendo()) {
+        if (antes !== baseHoja) {
+          // Cambió en otro equipo mientras escribías aquí: lo tuyo se queda en la nota y la otra versión se guarda aparte.
+          const copia = { ...clonar(nueva), id: nuevoId(), titulo: `${nueva.titulo || "Sin título"} (versión de otro equipo)`,
+            fijada: false, recordatorio: null, creada: Date.now(), editada: Date.now() };
+          delete copia.nueva;
+          estado.datos.notas.push(copia);
+          nueva.md = antes;
+          nueva.editada = Date.now();
+          recargar = false;
+          guardar();
+          mostrarToast(`Esta nota cambió en otro equipo mientras escribías. Guardé esa versión aparte: «${copia.titulo}».`);
+        } else {
+          baseHoja = nueva.md; // no habías cambiado nada aquí: se carga la versión nueva
+        }
+      }
+      pintarTodo({ recargarHoja: recargar });
+    }
+    if (e === "sincronizado") {
+      // Lo que hay en la nota abierta ya quedó en GitHub: desde aquí se cuentan tus cambios nuevos.
+      const n = notaAbierta && buscarNota(notaAbierta);
+      if (n) baseHoja = n.md;
     }
     pintarEstadoSync(e, mensaje);
   },
@@ -469,7 +493,7 @@ function pintarHoja({ recargar = false } = {}) {
   $("#boton-fijar").title = n.fijada ? "Quitar de fijadas" : "Fijar arriba";
   pintarEtiquetasNota();
   pintarChipRecordatorio();
-  if (recargar) editor.poner(n.md);
+  if (recargar) { editor.poner(n.md); baseHoja = n.md; }
   $("#nota-contenido").contentEditable = String(!enPapelera);
   $("#nota-pie").textContent = enPapelera ? `En la papelera desde ${cuando(n.papelera)} · restáurala para editarla` : pieNota(n);
 }

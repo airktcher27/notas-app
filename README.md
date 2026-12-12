@@ -3,7 +3,9 @@
 Tus notas de la universidad, idiomas, lo que estás aprendiendo e ideas (como las de la tesis), ordenadas por **cuadernos** y **etiquetas**, con **recordatorios**.
 Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza cifrada con un repo privado de GitHub, igual que tus otras apps.
 
-**Versión 0.3.0 · avisos al celular**
+**Versión 0.3.1**
+
+**Novedades de la 0.3.1:** si una nota cambia en otro equipo mientras la escribes, ya no se pierde ninguna de las dos versiones: lo tuyo se queda en la nota y la del otro equipo se guarda aparte como «(versión de otro equipo)». Si no habías cambiado nada, la nota simplemente se actualiza.
 
 ## Qué hace
 
@@ -44,7 +46,7 @@ Cómo decide: cada recordatorio pendiente sale una sola vez, cuando llega su hor
 
 ## Cómo se guarda
 
-- Cada nota y cada cuaderno es un registro aparte (módulo común `js/comun/`): si editas una nota en el PC y otra en el celular, se conservan las dos. Si editas **la misma** nota en los dos sin sincronizar, gana la última versión.
+- Cada nota y cada cuaderno es un registro aparte (módulo común `js/comun/`): si editas una nota en el PC y otra en el celular, se conservan las dos. Si editas **la misma** nota en los dos sin sincronizar, gana la última versión; si la tienes abierta escribiendo cuando llega el cambio, la otra versión se guarda como nota aparte.
 - El contenido se guarda en Markdown (`md`), así que tus notas no dependen de la app.
 
 ## Estructura

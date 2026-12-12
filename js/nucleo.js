@@ -1,6 +1,6 @@
 // Núcleo compartido: estado, utilidades, fechas y consultas sobre cuadernos y notas.
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.3.1";
 export const ESQUEMA = 1;
 
 export const estado = { datos: null };
