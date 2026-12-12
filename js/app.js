@@ -35,7 +35,7 @@ function estiloCompartido() {
 }
 
 const DIAS_PAPELERA = 30;
-const AJUSTES = () => ({ materias: true });
+const AJUSTES = () => ({ materias: true, avisosCelular: true, ntfyServidor: "https://ntfy.sh", ntfyTema: "", ntfyToken: "" });
 
 function datosIniciales() {
   return { esquema: ESQUEMA, ajustes: AJUSTES(), cuadernos: CUADERNOS_INICIALES(), notas: [] };
@@ -927,6 +927,7 @@ async function abrirAjustes() {
   $("#ajuste-materias").checked = estado.datos.ajustes.materias !== false;
   pintarAjustesSync();
   pintarAjustesNotificaciones();
+  pintarAjustesCelular();
   $("#dialogo-ajustes").showModal();
   const sem = await leerSemestre();
   const n = sem ? sem.semestres.reduce((s, x) => s + x.materias.filter((m) => !m.cancelada).length, 0) : 0;
@@ -954,6 +955,64 @@ function pintarAjustesNotificaciones() {
   $("#info-notificaciones").textContent = textos[p];
   $("#boton-notificaciones").classList.toggle("oculto", p !== "default");
 }
+
+// ---------- avisos al celular (ntfy, los manda el revisor de GitHub Actions) ----------
+// El tema se comparte entre tus apps del mismo sitio (Notas y Semestre) para no escribirlo dos veces.
+const K_TEMA_COMUN = "apps:ntfyTema";
+const temaComun = () => { try { return localStorage.getItem(K_TEMA_COMUN) || ""; } catch { return ""; } };
+
+async function pintarAjustesCelular() {
+  const a = estado.datos.ajustes;
+  const f = $("#form-ntfy");
+  f.activos.checked = a.avisosCelular !== false;
+  f.tema.value = a.ntfyTema || "";
+  f.servidor.value = a.ntfyServidor && a.ntfyServidor !== "https://ntfy.sh" ? a.ntfyServidor : "";
+  f.token.value = a.ntfyToken || "";
+  const comun = temaComun();
+  const usar = $("#boton-usar-tema");
+  usar.classList.toggle("oculto", !comun || comun === a.ntfyTema);
+  usar.textContent = "Usar el tema de Semestre";
+  let revisor = null;
+  try { revisor = (await sync.store.getAllRecords()).find((r) => r.col === "dispositivos" && r.id === "revisor" && !r.deleted); } catch {}
+  const enviados = Object.values(revisor?.enviados || {});
+  const ultimo = enviados.length ? Math.max(...enviados) : 0;
+  $("#info-ntfy").innerHTML = !a.ntfyTema
+    ? "Escribe tu tema de ntfy (puede ser el mismo de Vigía) y suscríbete a él en la app ntfy del celular."
+    : revisor
+      ? `El revisor de GitHub está activo.${ultimo ? ` Último aviso: ${escapar(cuando(ultimo))}.` : ""}`
+      : "Falta activar el revisor en GitHub: crea los secretos <code>NOTAS_TOKEN</code> y <code>NOTAS_CLAVE</code> en el repo notas-app (está en el README).";
+}
+
+$("#form-ntfy").addEventListener("change", (e) => {
+  const f = e.currentTarget;
+  Object.assign(estado.datos.ajustes, {
+    avisosCelular: f.activos.checked,
+    ntfyTema: f.tema.value.trim(),
+    ntfyServidor: f.servidor.value.trim() || "https://ntfy.sh",
+    ntfyToken: f.token.value.trim(),
+  });
+  if (estado.datos.ajustes.ntfyTema) { try { localStorage.setItem(K_TEMA_COMUN, estado.datos.ajustes.ntfyTema); } catch {} }
+  guardar();
+  pintarAjustesCelular();
+});
+$("#boton-usar-tema").addEventListener("click", () => {
+  const f = $("#form-ntfy");
+  f.tema.value = temaComun();
+  f.dispatchEvent(new Event("change"));
+});
+$("#boton-probar-ntfy").addEventListener("click", async () => {
+  const a = estado.datos.ajustes;
+  if (!a.ntfyTema) { mostrarToast("Primero escribe tu tema de ntfy."); return; }
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if (a.ntfyToken) headers.Authorization = `Bearer ${a.ntfyToken}`;
+    const r = await fetch((a.ntfyServidor || "https://ntfy.sh").replace(/\/+$/, "") + "/", { method: "POST", headers,
+      body: JSON.stringify({ topic: a.ntfyTema, title: "Título de tu nota", message: "Recordatorio de Notas · así te llegarán", tags: ["memo"] }) });
+    mostrarToast(r.ok ? "Aviso de prueba enviado" : `ntfy respondió ${r.status}`);
+  } catch {
+    mostrarToast("No pude conectar con ntfy.");
+  }
+});
 
 async function pedirNotificaciones() {
   try { await Notification.requestPermission(); } catch {}

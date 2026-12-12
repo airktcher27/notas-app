@@ -1,5 +1,5 @@
 // Permite abrir la app sin internet. Siempre intenta traer la versión nueva primero.
-const CACHE = "notas-v0.2.1";
+const CACHE = "notas-v0.3.0";
 const ARCHIVOS = [
   "./", "index.html", "css/temas.css", "css/estilos.css", "css/gatitos.css",
   "js/app.js", "js/umbral.js", "js/nucleo.js", "js/registros.js", "js/editor.js", "js/semestre.js", "js/zip.js",

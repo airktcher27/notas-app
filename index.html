@@ -176,7 +176,7 @@
           <label class="campo"><span>Día</span><input type="date" name="fecha" required></label>
           <label class="campo"><span>Hora <span class="sutil">(opcional)</span></span><input type="time" name="hora"></label>
         </div>
-        <p class="ayuda">Aparece en <b>Recordatorios</b> y en <b>Inicio</b>. Con la app abierta (o en segundo plano en el PC), te avisa a la hora.</p>
+        <p class="ayuda">Aparece en <b>Recordatorios</b> y en <b>Inicio</b>. Te avisa a la hora en el navegador y, si activaste los <b>avisos al celular</b> (Ajustes), también en el celular aunque Notas esté cerrada.</p>
         <p class="ayuda" id="permiso-recordatorio"></p>
       </div>
       <div class="dialogo-pie">
@@ -213,6 +213,23 @@
         <h3>Avisos</h3>
         <p class="info-sync" id="info-notificaciones"></p>
         <div class="botones-fila"><button type="button" class="boton" id="boton-notificaciones" data-accion-app="notificaciones">Permitir notificaciones</button></div>
+      </div>
+      <div class="ajustes-seccion">
+        <h3>Avisos al celular <span class="sutil">(con la app cerrada)</span></h3>
+        <form id="form-ntfy" onsubmit="return false">
+          <label class="casilla"><input type="checkbox" name="activos"> Mandarme los recordatorios por ntfy, aunque Notas esté cerrada</label>
+          <div class="fila-campos">
+            <label class="campo"><span>Tema de ntfy</span><input type="text" name="tema" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="el mismo de Vigía, por ejemplo"></label>
+            <label class="campo"><span>Servidor</span><input type="text" name="servidor" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://ntfy.sh"></label>
+          </div>
+          <label class="campo"><span>Token de ntfy <span class="sutil">(solo si tu servidor lo pide)</span></span><input type="password" name="token" autocomplete="off"></label>
+          <p class="info-sync" id="info-ntfy"></p>
+          <div class="botones-fila">
+            <button type="button" class="boton oculto" id="boton-usar-tema"></button>
+            <button type="button" class="boton" id="boton-probar-ntfy">Enviar aviso de prueba</button>
+          </div>
+          <p class="ayuda">Los manda un revisor en GitHub cada pocos minutos. Por privacidad solo dicen el <b>título</b> de la nota y cuándo era, nunca el contenido. Tocar el aviso abre la nota.</p>
+        </form>
       </div>
       <div class="ajustes-seccion">
         <h3>Sincronización</h3>
@@ -271,6 +288,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=0.1.1"></script>
+  <script type="module" src="js/app.js?v=0.3.0"></script>
 </body>
 </html>

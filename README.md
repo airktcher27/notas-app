@@ -3,7 +3,7 @@
 Tus notas de la universidad, idiomas, lo que estás aprendiendo e ideas (como las de la tesis), ordenadas por **cuadernos** y **etiquetas**, con **recordatorios**.
 Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza cifrada con un repo privado de GitHub, igual que tus otras apps.
 
-**Versión 0.2.1**
+**Versión 0.3.0 · avisos al celular**
 
 ## Qué hace
 
@@ -15,6 +15,7 @@ Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza ci
   - Teclado: <kbd>Ctrl</kbd>+<kbd>B</kbd>/<kbd>I</kbd>/<kbd>K</kbd> (enlace), <kbd>Tab</kbd> para sangrar en listas, Enter dos veces para salir de una lista.
   - Lo que pegas desde otra página conserva el formato y descarta lo demás.
 - **Recordatorios** con día y hora (opcional) en cada nota (la campana). La vista *Recordatorios* los agrupa en vencidos, hoy, próximos y hechos. Con las notificaciones permitidas te avisa a la hora; sin hora, a las 8 a. m. Salen también en **Inicio**: los de hoy en *Hoy* y los vencidos en *Recordatorios*.
+- **Avisos al celular aunque Notas esté cerrada:** un revisor en GitHub Actions manda cada recordatorio a tu **ntfy** a su hora (o a las 8 a. m. si no tiene hora). Por privacidad, el aviso lleva **solo el título** de la nota y cuándo era; tocarlo abre la nota. Se configura en Ajustes → *Avisos al celular* (ver abajo).
 - **Fijadas** arriba, **búsqueda** en todas las notas (sin importar tildes; también busca por cuaderno y etiqueta). Atajos: <kbd>N</kbd> nueva nota, <kbd>/</kbd> buscar.
 - **Papelera** de 30 días, duplicar, copiar o descargar una nota en Markdown, y **descargar todo** como `.zip` de archivos `.md` en carpetas por cuaderno (se abre tal cual en Obsidian).
 - **Enlace directo a una nota:** `…/notas-app/#nota=<id>` la abre (lo usan Inicio y Eco, el buscador por significado), también con Notas ya abierta.
@@ -26,6 +27,20 @@ Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza ci
 2. Crea el repo **privado** `notas-datos` (vacío).
 3. Crea un token *fine-grained* con permiso **Contents: Read and write** solo sobre `notas-datos`.
 4. Abre `https://airktcher27.github.io/notas-app/`, toca **Conectar** y escribe tu usuario, el repo y el token. Luego crea la contraseña de cifrado (la misma en el PC y el celular).
+
+## Avisos al celular (una sola vez)
+
+1. **Secretos del revisor:** en `notas-app` → *Settings → Secrets and variables → Actions* → *New repository secret*:
+   - `NOTAS_TOKEN`: un token con **Contents: Read and write** sobre `notas-datos` (sirve el mismo de la app).
+   - `NOTAS_CLAVE`: tu contraseña de cifrado de Notas.
+2. **Tema:** en la app, Ajustes → *Avisos al celular*, escribe tu tema de ntfy (puede ser el mismo de Vigía; si ya lo pusiste en Semestre, aparece un botón para usarlo) y toca **Enviar aviso de prueba**.
+3. **Probar el revisor:** en `notas-app` → *Actions* → *Avisos de Notas* → *Run workflow*. Si todo está bien, el registro dice «Avisos mandados: 0» (o los que tocaban).
+4. **Puntualidad (recomendado):** el horario de GitHub (cada 5 min) a veces se atrasa o se salta. Como en Vigía, crea en **cron-job.org** un trabajo cada 5 minutos que haga
+   `POST https://api.github.com/repos/airktcher27/notas-app/actions/workflows/avisar.yml/dispatches` con el cuerpo `{"ref":"main"}` y los encabezados
+   `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`. El token necesita **Actions: Read and write** sobre `notas-app`
+   (puedes editar el token que ya usa cron-job.org para Vigía y añadirle `notas-app`).
+
+Cómo decide: cada recordatorio pendiente sale una sola vez, cuando llega su hora; si GitHub se atrasa, sale igual hasta 12 horas después. La primera vez que corre no manda los recordatorios viejos. Si cambias la fecha u hora de un recordatorio, vuelve a avisar en la nueva. Lo que ya se mandó se guarda cifrado en `notas-datos`. El repo es público, así que el registro de cada ejecución solo dice cuántos avisos salieron.
 
 ## Cómo se guarda
 
@@ -42,5 +57,6 @@ Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza ci
 | `js/nucleo.js` | Estado, fechas, consultas (Inicio también lo usa) |
 | `js/registros.js` | Documento ↔ registros para el módulo común (Inicio también lo usa) |
 | `js/zip.js` | Exportar todo como .zip |
+| `revisor/avisar.mjs` y `.github/workflows/avisar.yml` | El revisor de GitHub Actions que manda los recordatorios a ntfy |
 | `js/vendor/` | [marked](https://github.com/markedjs/marked) y [turndown](https://github.com/mixmark-io/turndown), licencia MIT |
 | `img/gatos/` | Gatos de una colección de uso libre, para Gatitos y Tinta |
