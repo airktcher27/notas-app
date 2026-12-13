@@ -434,3 +434,79 @@ html[data-estilo="tinta"] .fila-lateral[aria-current="true"] .cuenta-lateral { c
   :is(html[data-estilo="gatitos"], html[data-estilo="tinta"]) .barra-formato { top: 88px; }
 }
 .contenido-nota :is(h1, h2, h3) { text-transform: none !important; letter-spacing: normal; }
+
+/* =====================================================================
+   Sobrio y movimiento (base común de diseno-apps: css/movimiento.css)
+   ===================================================================== */
+
+/* Botones que se hunden un poco al presionarlos (efecto 3) */
+html:not([data-movimiento="apagado"]) :is(.boton, .chip, .estilo-opcion) {
+  transition: background-color var(--dur-2) ease, border-color var(--dur-2) ease, scale var(--dur-1) var(--ease-salida);
+}
+:is(.boton, .chip, .estilo-opcion):active { scale: var(--mv-presiona); }
+
+/* Tarjetas de nota: levantar al pasar el cursor (2) y aparecer al llegar (S1) a la vez */
+html.mv-js:not([data-movimiento="apagado"]) .tarjeta-nota.mv-aparece {
+  transition: opacity var(--dur-4) var(--ease-salida), translate var(--dur-3) var(--ease-salida),
+              scale var(--dur-1) var(--ease-salida), box-shadow var(--dur-2) ease, border-color var(--dur-2) ease;
+}
+@media (hover: hover) {
+  /* La nota abierta conserva su raya de color al pasar el cursor */
+  .tarjeta-nota[aria-current="true"]:hover { box-shadow: inset 3px 0 0 var(--acento); }
+  html[data-estilo="sobrio"] .tarjeta-nota[aria-current="true"]:hover { box-shadow: inset 3px 0 0 var(--acento), var(--sombra-vivo); }
+}
+
+/* Menú ⋯ y panel de cuadernos del celular: entran con un fundido corto */
+html:not([data-movimiento="apagado"]) .menu {
+  transition: opacity var(--dur-3) var(--ease-salida), translate var(--dur-3) var(--ease-salida), scale var(--dur-3) var(--ease-salida);
+}
+@starting-style { .menu { opacity: 0; translate: 0 calc(var(--mv-d) * -0.5); scale: var(--mv-e); } }
+
+/* Estado de sincronización: un check que se dibuja al quedar sincronizado (efecto 12) */
+.estado-sync .check-sync { display: none; width: 14px; height: 14px; color: var(--bien); }
+.estado-sync .check-sync svg { display: block; width: 14px; height: 14px; }
+.estado-sync[data-estado="sincronizado"] .punto { display: none; }
+.estado-sync[data-estado="sincronizado"] .check-sync { display: inline-block; }
+
+/* Barra de progreso de lectura (S3): en el PC sigue el panel de la nota; en el celular, la página */
+.hoja > .mv-progreso { margin: -18px calc(-1 * clamp(16px, 4vw, 56px)) 15px; }
+.progreso-movil { display: none; }
+
+/* Volver arriba (S7): en el PC se queda al pie de la columna de notas; en el celular, en la esquina */
+.lista > .arriba-escritorio { position: sticky; bottom: 16px; margin: 10px 0 0 auto; }
+.arriba-movil { display: none; }
+
+/* Al cambiar de vista solo se desliza la columna de notas: la barra, los cuadernos y la nota quedan quietos */
+html.mv-vt-vista .barra { view-transition-name: notas-barra; }
+@media (min-width: 861px) {
+  html.mv-vt-vista .lateral { view-transition-name: notas-lateral; }
+  html.mv-vt-vista .hoja { view-transition-name: notas-hoja; }
+}
+
+@media (max-width: 860px) {
+  .hoja > .mv-progreso, .lista > .arriba-escritorio { display: none; }
+  body[data-panel="hoja"] .progreso-movil { display: block; }
+  body[data-panel="lista"] .arriba-movil { display: grid; }
+  .arriba-movil { left: 16px; right: auto; } /* el botón + Nota ocupa la esquina derecha */
+  html:not([data-movimiento="apagado"]) body[data-panel="lateral"] .lateral {
+    transition: opacity var(--dur-3) var(--ease-salida), translate var(--dur-3) var(--ease-salida);
+  }
+  @starting-style {
+    body[data-panel="lateral"] .lateral { opacity: 0; translate: calc(var(--mv-d) * -2) 0; }
+  }
+}
+
+/* Sobrio: el panel de cuadernos va en la franja oscura (--rail) del estilo */
+html[data-estilo="sobrio"] .lateral {
+  background: var(--rail); color: var(--on-rail); border-right-color: transparent; color-scheme: dark;
+  --texto: var(--on-rail);
+  --texto-2: color-mix(in srgb, var(--on-rail) 80%, var(--rail));
+  --texto-3: color-mix(in srgb, var(--on-rail) 64%, var(--rail));
+  --borde: color-mix(in srgb, var(--on-rail) 16%, var(--rail));
+  --superficie-2: color-mix(in srgb, var(--on-rail) 10%, var(--rail));
+  --enlace: color-mix(in srgb, var(--accent) 40%, var(--on-rail));
+}
+html[data-estilo="sobrio"] .lateral :is(.fila-lateral, .fila-etiqueta, .fila-cuaderno)[aria-current="true"] {
+  background: color-mix(in srgb, var(--on-rail) 15%, var(--rail)); color: var(--on-rail);
+  box-shadow: inset 3px 0 0 var(--accent);
+}

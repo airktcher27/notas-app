@@ -3,7 +3,9 @@
 Tus notas de la universidad, idiomas, lo que estás aprendiendo e ideas (como las de la tesis), ordenadas por **cuadernos** y **etiquetas**, con **recordatorios**.
 Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza cifrada con un repo privado de GitHub, igual que tus otras apps.
 
-**Versión 0.3.1**
+**Versión 0.4.0**
+
+**Novedades de la 0.4.0:** nuevo estilo **Sobrio** (con 12 tonos para elegir en Ajustes → Tono) y **movimiento** en toda la app: las notas entran con un fundido, la lista se reordena con suavidad al fijar o completar, los cuadros y avisos aparecen y se van con suavidad, el botón de sincronizar muestra un ✓ al terminar, barra de lectura en la nota y botón para volver arriba en listas largas. En Ajustes → Movimiento eliges Completo, Suave (solo fundidos) o Apagado; la elección vale para todas tus apps de este equipo.
 
 **Novedades de la 0.3.1:** si una nota cambia en otro equipo mientras la escribes, ya no se pierde ninguna de las dos versiones: lo tuyo se queda en la nota y la del otro equipo se guarda aparte como «(versión de otro equipo)». Si no habías cambiado nada, la nota simplemente se actualiza.
 
@@ -21,7 +23,8 @@ Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza ci
 - **Fijadas** arriba, **búsqueda** en todas las notas (sin importar tildes; también busca por cuaderno y etiqueta). Atajos: <kbd>N</kbd> nueva nota, <kbd>/</kbd> buscar.
 - **Papelera** de 30 días, duplicar, copiar o descargar una nota en Markdown, y **descargar todo** como `.zip` de archivos `.md` en carpetas por cuaderno (se abre tal cual en Obsidian).
 - **Enlace directo a una nota:** `…/notas-app/#nota=<id>` la abre (lo usan Inicio y Eco, el buscador por significado), también con Notas ya abierta.
-- Los cinco estilos de tus apps (Sereno, Daylight, Panel, Gatitos y Tinta), cada uno en claro, oscuro o negro.
+- Los seis estilos de tus apps (Sereno, Daylight, Panel, Gatitos, Tinta y Sobrio), cada uno en claro, oscuro o negro. Sobrio tiene además 12 tonos.
+- Movimiento: Completo, Suave o Apagado (lo mismo en todas tus apps).
 
 ## Publicarla (una sola vez)
 
