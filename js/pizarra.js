@@ -110,6 +110,8 @@ export async function abrirPizarra({ contenedor, pid, modo = "tablero", pz, tema
       // Pizarra a mano nueva: empieza con el lápiz.
       if (!tablero && !elementos.length && !soloLectura) setTimeout(() => api?.setActiveTool({ type: "freedraw" }), 0);
       if (pendienteRemoto) setTimeout(remoto, 0);
+      // Al abrir se ve todo el contenido (sin acercar más del 100 %).
+      if (elementos.length) setTimeout(() => { try { api?.scrollToContent(undefined, { fitToContent: true }); } catch {} }, 60);
     },
     onChange: () => {
       if (cerrado || soloLectura || !api) return;
@@ -195,6 +197,7 @@ export async function abrirPizarra({ contenedor, pid, modo = "tablero", pz, tema
       captureUpdate: X.CaptureUpdateAction.IMMEDIATELY,
     });
     api.setActiveTool({ type: "selection" });
+    return nuevos;
   }
   const etiqueta = (texto, extra = {}) => ({ text: texto, fontFamily: X.FONT_FAMILY.Nunito, fontSize: 20, strokeColor: TINTA, ...extra });
   const tarjeta = (id, x, y, w, h, tono, texto, extra = {}) => ({
@@ -267,7 +270,9 @@ export async function abrirPizarra({ contenedor, pid, modo = "tablero", pz, tema
       });
       e.push({ type: "frame", id: nuevoIdElemento(), children: ids, name: "Esquema de lectura" });
     }
-    if (e.length) agregar(e);
+    const nuevos = e.length ? agregar(e) : null;
+    // Una plantilla es grande: se acomoda la vista para verla entera.
+    if (nuevos?.length) requestAnimationFrame(() => api?.scrollToContent(nuevos, { fitToContent: true, animate: true, duration: 300 }));
   }
 
   // Elementos elegidos (con el texto que llevan adentro).
