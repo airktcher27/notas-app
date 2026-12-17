@@ -7,6 +7,13 @@ import { marked } from "./vendor/marked.js";
 import TurndownService from "./vendor/turndown.js";
 import { escapar } from "./nucleo.js";
 
+// Pizarras dentro de una nota de texto: en el Markdown van como ![título](pizarra:<id>) y se ven como
+// la imagen de la pizarra. app.js pone aquí de dónde sale esa imagen.
+export const incrustadas = { miniatura: (_id) => null };
+const SIN_MINIATURA = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="200"><rect width="480" height="200" rx="14" fill="#eef0f3"/><text x="240" y="108" font-family="system-ui,sans-serif" font-size="18" fill="#5c646e" text-anchor="middle">Pizarra (ábrela para verla)</text></svg>')}`;
+const ES_PIZARRA = /^pizarra:([\w-]+)$/;
+const imgPizarra = (id, titulo) => `<img src="${escapar(incrustadas.miniatura(id) || SIN_MINIATURA)}" alt="${escapar(titulo || "Pizarra")}" data-pizarra="${escapar(id)}" class="pizarra-incrustada" title="Abrir la pizarra" draggable="false">`;
+
 // ---------- Markdown → HTML ----------
 const SEGURO = /^(https?:|mailto:|tel:|#|\/|\.\/|\.\.\/)/i;
 marked.use({
@@ -22,6 +29,8 @@ marked.use({
       return `<a href="${escapar(href)}"${title ? ` title="${escapar(title)}"` : ""} target="_blank" rel="noopener">${texto}</a>`;
     },
     image({ href, text }) {
+      const pz = ES_PIZARRA.exec(href || "");
+      if (pz) return imgPizarra(pz[1], text);
       if (!/^(https?:|data:image\/)/i.test(href || "")) return escapar(text || "");
       return `<img src="${escapar(href)}" alt="${escapar(text || "")}" loading="lazy">`;
     },
@@ -74,6 +83,10 @@ td.addRule("brFinal", {
   },
   replacement: () => "",
 });
+td.addRule("pizarra", {
+  filter: (n) => n.nodeName === "IMG" && n.hasAttribute("data-pizarra"),
+  replacement: (_c, n) => `![${(n.getAttribute("alt") || "Pizarra").replace(/[\[\]]/g, "")}](pizarra:${n.getAttribute("data-pizarra")})`,
+});
 td.addRule("tachado", { filter: ["del", "s", "strike"], replacement: (c) => `~~${c}~~` });
 td.addRule("resaltado", { filter: ["mark"], replacement: (c) => `==${c}==` });
 // Párrafos vacíos que deja el editor ("<p><br></p>") no se convierten en líneas en blanco de más.
@@ -90,7 +103,7 @@ export function htmlAMd(html) {
 
 // ---------- el editor ----------
 // crearEditor(div, { alCambiar(md) }) → { poner(md), md(), enfocar() }
-export function crearEditor(area, barra, { alCambiar }) {
+export function crearEditor(area, barra, { alCambiar, alAbrirPizarra = null }) {
   area.contentEditable = "true";
   area.spellcheck = true;
   try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch {}
@@ -114,8 +127,17 @@ export function crearEditor(area, barra, { alCambiar }) {
     pintarBarra();
   });
 
+  // Dónde estaba el cursor (para insertar una pizarra desde el menú, que le quita el foco al texto).
+  let ultimoRango = null;
+  document.addEventListener("selectionchange", () => {
+    const sel = document.getSelection();
+    if (sel.rangeCount && area.contains(sel.getRangeAt(0).commonAncestorContainer)) ultimoRango = sel.getRangeAt(0).cloneRange();
+  });
+
   // Marcar una casilla cuenta como cambio.
   area.addEventListener("click", (e) => {
+    const pz = e.target.closest("img[data-pizarra]");
+    if (pz && alAbrirPizarra) { e.preventDefault(); alAbrirPizarra(pz.dataset.pizarra); return; }
     if (e.target.matches('input[type="checkbox"]')) {
       e.target.toggleAttribute("checked", e.target.checked);
       avisar();
@@ -404,6 +426,29 @@ export function crearEditor(area, barra, { alCambiar }) {
       pintarBarra();
     },
     vaciar,
+    // Pone una pizarra (como imagen) donde estaba el cursor, en un párrafo propio.
+    insertarPizarra(id, titulo) {
+      const p = document.createElement("p");
+      p.innerHTML = imgPizarra(id, titulo);
+      const r = ultimoRango && area.contains(ultimoRango.commonAncestorContainer) ? ultimoRango : null;
+      let bloque = r ? (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement) : null;
+      while (bloque && bloque.parentElement !== area) bloque = bloque.parentElement;
+      if (bloque && bloque !== area) {
+        if (!bloque.textContent.trim() && !bloque.querySelector("img")) bloque.replaceWith(p);
+        else bloque.after(p);
+      } else area.append(p);
+      if (!p.nextElementSibling) { const vacio = document.createElement("p"); vacio.innerHTML = "<br>"; p.after(vacio); }
+      clearTimeout(temporizador);
+      temporizador = 1;
+      vaciar();
+    },
+    // Las imágenes de las pizarras cambiaron (se dibujó algo o llegó de otro equipo).
+    refrescarPizarras() {
+      for (const img of area.querySelectorAll("img[data-pizarra]")) {
+        const src = incrustadas.miniatura(img.dataset.pizarra) || SIN_MINIATURA;
+        if (img.getAttribute("src") !== src) img.setAttribute("src", src);
+      }
+    },
     enfocar(alFinal = false) {
       area.focus();
       if (alFinal) {

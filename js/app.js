@@ -2,13 +2,14 @@
 import { abrirEstudiar } from "./umbral.js";
 import { crearDocumento, ESTADOS } from "./comun/documento.js";
 import { aRegistros, desdeRegistros } from "./registros.js";
-import { crearEditor } from "./editor.js";
+import { crearEditor, incrustadas } from "./editor.js";
+import { crearPizarras, quitarPizarra, copiarPizarra, elementosDe, archivosDe } from "./pizarras.js";
 import { leerSemestre, aplicarMaterias } from "./semestre.js";
 import { zip } from "./zip.js";
 import {
   VERSION, ESQUEMA, estado, ganchos, $, $$, escapar, clonar, nuevoId, normalizar, preferencia, guardarPreferencia,
   hoyISO, sumarDias, fechaRelativa, cuando, horaBonita, COLORES, CUADERNOS_INICIALES, buscarCuaderno, buscarNota,
-  notasVivas, hijos, descendientes, ruta, todasLasEtiquetas, textoPlano, tituloDe, resumenDe,
+  notasVivas, hijos, descendientes, ruta, todasLasEtiquetas, textoPlano, tituloDe, resumenDe, cuerpoDe, esPizarra,
 } from "./nucleo.js";
 
 // Estilos del sistema de diseño "Apps de Mateo" (los colores están en css/temas.css).
@@ -56,6 +57,7 @@ function normalizarDatos(d) {
     n.etiquetas = Array.isArray(n.etiquetas) ? n.etiquetas : [];
     n.md ??= "";
     n.titulo ??= "";
+    if (n.tipo === "pizarra") { n.modo = n.modo === "mano" ? "mano" : "tablero"; n.texto ??= ""; }
     n.creada ??= Date.now();
     n.editada ??= n.creada;
     if (!d.cuadernos.some((c) => c.id === n.cuadernoId)) n.cuadernoId = "ideas";
@@ -100,6 +102,11 @@ const sync = await crearDocumento({
       }
       pintarTodo({ recargarHoja: recargar });
     }
+    // Las pizarras se sincronizan justo después de las notas (con la misma conexión y contraseña).
+    if (e === "sincronizado" || e === "sin-configurar") {
+      if (pz) pz.alSincronizarNotas();
+      else if (hayPizarras()) pizarras().catch(() => {}); // llegaron pizarras hechas en otro equipo
+    }
     if (e === "sincronizado") {
       // Lo que hay en la nota abierta ya quedó en GitHub: desde aquí se cuentan tus cambios nuevos.
       const n = notaAbierta && buscarNota(notaAbierta);
@@ -112,6 +119,32 @@ const sync = await crearDocumento({
 function guardar() {
   sync.guardar(clonar(estado.datos));
 }
+
+// ---------- pizarras (los dibujos van en su propio archivo: pizarras.js) ----------
+// Se abre la primera vez que hace falta: si nunca has hecho una pizarra, Notas arranca igual que antes.
+let pz = null;
+let pzCargando = null;
+function pizarras() {
+  if (pz) return Promise.resolve(pz);
+  pzCargando ??= crearPizarras({ notasSync: sync, alCambiar: alCambiarPizarras }).then((x) => {
+    pz = x;
+    x.iniciar();
+    pintarLista();
+    editor.refrescarPizarras();
+    return x;
+  });
+  return pzCargando;
+}
+function alCambiarPizarras({ datosCambiaron }) {
+  if (!pz || !datosCambiaron) return;
+  // Llegaron trazos de otro equipo: se mezclan con la pizarra abierta y se ponen las miniaturas nuevas.
+  lienzo?.remoto();
+  pintarLista();
+  editor.refrescarPizarras();
+}
+const miniaturaDe = (id) => pz?.datos.escenas[id]?.miniatura || null;
+incrustadas.miniatura = miniaturaDe;
+const hayPizarras = (d = estado.datos) => d.notas.some((n) => esPizarra(n) || /\]\(pizarra:/.test(n.md || ""));
 
 // ¿Estás escribiendo en la nota? (no se repinta el editor para no perder el cursor)
 const escribiendo = () => !!document.activeElement?.closest?.("#hoja-nota");
@@ -132,6 +165,7 @@ function aplicarApariencia() {
   raiz.dataset.estilo = estilo.id;
   raiz.dataset.modo = modo;
   raiz.dataset.tema = modo === "claro" ? "claro" : "oscuro";
+  lienzo?.tema(temaLienzo());
   const enlace = $("#fuentes-estilo");
   if (enlace && estilo.fuentes) {
     const href = `https://fonts.googleapis.com/css2?${estilo.fuentes}&display=swap`;
@@ -202,6 +236,8 @@ const ICONOS = {
   fijadas: '<path d="M15 4.5l4.5 4.5-3 1.5-3.5 3.5.5 4-1.5 1.5-3.5-3.5L4.5 20.5 3.5 19.5l4.5-4.5L4.5 11.5 6 10l4 .5 3.5-3.5z"/>',
   recordatorios: '<path d="M12 21a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zM18 16V11a6 6 0 0 0-12 0v5l-2 2h16z"/>',
   papelera: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  mano: '<path d="M4 20l1.2-4.2L16.5 4.5a2.1 2.1 0 0 1 3 3L8.2 18.8zM14.5 6.5l3 3"/>',
+  tablero: '<path d="M4 4h7v7H4zM13 13h7v7h-7zM11 7.5h4.5a2 2 0 0 1 2 2V13"/>',
 };
 const icono = (k) => `<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONOS[k]}</svg>`;
 
@@ -283,7 +319,7 @@ function notasDeLaVista() {
     return vivas
       .map((n) => {
         const titulo = normalizar(tituloDe(n));
-        const todo = `${titulo} ${normalizar(textoPlano(n.md))} ${normalizar(n.etiquetas.join(" "))} ${normalizar(ruta(n.cuadernoId).join(" "))}`;
+        const todo = `${titulo} ${normalizar(cuerpoDe(n))} ${normalizar(n.etiquetas.join(" "))} ${normalizar(ruta(n.cuadernoId).join(" "))}`;
         if (!q.every((p) => todo.includes(p))) return null;
         const puntos = q.reduce((s, p) => s + (titulo.includes(p) ? 3 : 0) + (n.etiquetas.some((e) => normalizar(e) === p) ? 2 : 0), 0);
         return { n, puntos };
@@ -323,8 +359,11 @@ function tarjetaNota(n, { mostrarCuaderno = true, envuelta = false } = {}) {
   const hoy = hoyISO();
   const claseR = r && !r.hecho ? (r.fecha < hoy ? "vencido" : r.fecha === hoy ? "hoy" : "") : "hecho";
   const mv = envuelta ? { clase: "", estilo: "" } : claseMovimiento(n.id);
-  return `<button type="button" class="tarjeta-nota mv-vivo${mv.clase}"${mv.estilo}${envuelta ? "" : ` data-mv-id="${n.id}"`} data-nota="${n.id}" aria-current="${n.id === notaAbierta}">
-    <span class="nota-titulo">${n.fijada ? `<span class="fijada" title="Fijada">${icono("fijadas")}</span>` : ""}${escapar(titulo)}</span>
+  const pzn = esPizarra(n);
+  const mini = pzn ? miniaturaDe(n.id) : null;
+  return `<button type="button" class="tarjeta-nota mv-vivo${pzn ? " tarjeta-pizarra" : ""}${mv.clase}"${mv.estilo}${envuelta ? "" : ` data-mv-id="${n.id}"`} data-nota="${n.id}" aria-current="${n.id === notaAbierta}">
+    <span class="nota-titulo">${n.fijada ? `<span class="fijada" title="Fijada">${icono("fijadas")}</span>` : ""}${pzn ? `<span class="marca-pizarra" title="${n.modo === "mano" ? "Pizarra a mano" : "Tablero de ideas"}">${icono(n.modo === "mano" ? "mano" : "tablero")}</span>` : ""}${escapar(titulo)}</span>
+    ${pzn ? `<span class="nota-miniatura">${mini ? `<img src="${escapar(mini)}" alt="" loading="lazy">` : `<span class="sin-miniatura">${pz ? "Pizarra vacía" : "Pizarra"}</span>`}</span>` : ""}
     ${resumen ? `<span class="nota-resumen">${escapar(resumen)}</span>` : ""}
     <span class="nota-meta">
       ${mostrarCuaderno && c ? `<span class="nota-cuaderno" style="--color:${escapar(c.color || "var(--muted)")}"><span class="punto-color"></span>${escapar(c.nombre)}</span>` : ""}
@@ -368,6 +407,7 @@ function pintarListaAhora() {
   $("#lista-nombre").textContent = nombre;
   $("#lista-ruta").textContent = busqueda ? `“${busqueda}” · ${notas.length} ${notas.length === 1 ? "nota" : "notas"}` : rutaTxt;
   $("#boton-nueva-nota").classList.toggle("oculto", vista.tipo === "papelera" && !busqueda);
+  $("#boton-nueva-pizarra").classList.toggle("oculto", vista.tipo === "papelera" && !busqueda);
 
   const herramientas = $("#lista-herramientas");
   if (vista.tipo === "papelera" && !busqueda) {
@@ -454,11 +494,21 @@ $("#lista").addEventListener("click", (e) => {
 
 function borrarDelTodo(ids) {
   const set = new Set(ids);
+  borrarPizarras(estado.datos.notas.filter((n) => set.has(n.id) && esPizarra(n)).map((n) => n.id));
   estado.datos.notas = estado.datos.notas.filter((n) => !set.has(n.id));
   if (set.has(notaAbierta)) cerrarNota();
   guardar();
   pintarTodo();
   mostrarToast(ids.length === 1 ? "Nota borrada" : `${ids.length} notas borradas`);
+}
+
+// Borra para siempre los dibujos de estas pizarras (solo cuando la nota se borra del todo).
+function borrarPizarras(ids) {
+  if (!ids.length) return;
+  pizarras().then((p) => {
+    const d = p.datos;
+    if (ids.map((id) => quitarPizarra(d, id)).some(Boolean)) p.guardar(d);
+  }).catch(() => {});
 }
 
 // ---------- la nota abierta ----------
@@ -469,7 +519,17 @@ const editor = crearEditor($("#nota-contenido"), $("#barra-formato"), {
     n.md = md;
     tocar(n);
   },
+  alAbrirPizarra: (id) => {
+    if (buscarNota(id)) abrirNota(id);
+    else mostrarToast("Esa pizarra ya no existe.");
+  },
 });
+
+// Guarda ya lo que esté pendiente en el texto o en la pizarra abierta.
+function vaciarTodo() {
+  editor.vaciar();
+  lienzo?.guardarYa();
+}
 
 function tocar(n) {
   n.editada = Date.now();
@@ -481,7 +541,7 @@ function tocar(n) {
 const pieNota = (n) => `Creada ${cuando(n.creada)} · editada ${cuando(n.editada)}`;
 
 function abrirNota(id, { enfocar = null } = {}) {
-  if (notaAbierta && notaAbierta !== id) { editor.vaciar(); descartarSiVacia(notaAbierta); }
+  if (notaAbierta && notaAbierta !== id) { vaciarTodo(); descartarSiVacia(notaAbierta); }
   const n = buscarNota(id);
   if (!n) return;
   notaAbierta = id;
@@ -495,7 +555,7 @@ function abrirNota(id, { enfocar = null } = {}) {
 
 function cerrarNota() {
   if (!notaAbierta) return;
-  editor.vaciar();
+  vaciarTodo();
   descartarSiVacia(notaAbierta);
   notaAbierta = null;
   guardarPreferencia("abierta", null);
@@ -506,7 +566,12 @@ function cerrarNota() {
 // Una nota nueva que quedó vacía no se guarda.
 function descartarSiVacia(id) {
   const n = buscarNota(id);
-  if (n && n.nueva && !n.titulo.trim() && !n.md.trim()) {
+  const sinDibujo = !esPizarra(n) || (!!pz && !Object.values(pz.datos.elementos).some((x) => x.p === id));
+  if (n && n.nueva && !n.titulo.trim() && !n.md.trim() && sinDibujo) {
+    if (esPizarra(n)) {
+      if (lienzo?.pid === id) desmontarPizarra();
+      borrarPizarras([id]);
+    }
     estado.datos.notas = estado.datos.notas.filter((x) => x.id !== id);
     guardar();
     pintarLateral();
@@ -535,9 +600,17 @@ function pintarHoja({ recargar = false } = {}) {
   const n = notaAbierta && buscarNota(notaAbierta);
   $("#hoja-vacia").classList.toggle("oculto", !!n);
   $("#hoja-nota").classList.toggle("oculto", !n);
+  const conPizarra = !!n && esPizarra(n);
+  document.body.classList.toggle("con-pizarra", conPizarra);
+  $("#hoja-nota").classList.toggle("es-pizarra", conPizarra);
+  if (!conPizarra) desmontarPizarra();
   if (!n) return;
   const enPapelera = !!n.papelera;
   $("#hoja-nota").classList.toggle("en-papelera", enPapelera);
+  if (conPizarra) {
+    $("#nota-titulo").placeholder = n.modo === "mano" ? "Título de la pizarra" : "Título del tablero";
+    montarPizarra(n, enPapelera);
+  } else $("#nota-titulo").placeholder = "Título";
   $("#nota-cuaderno").innerHTML = opcionesCuadernos(n.cuadernoId);
   $("#nota-cuaderno").disabled = enPapelera;
   if (document.activeElement !== $("#nota-titulo")) $("#nota-titulo").value = n.titulo;
@@ -546,9 +619,59 @@ function pintarHoja({ recargar = false } = {}) {
   $("#boton-fijar").title = n.fijada ? "Quitar de fijadas" : "Fijar arriba";
   pintarEtiquetasNota();
   pintarChipRecordatorio();
-  if (recargar) { editor.poner(n.md); baseHoja = n.md; }
-  $("#nota-contenido").contentEditable = String(!enPapelera);
+  if (recargar && !conPizarra) { editor.poner(n.md); baseHoja = n.md; }
+  if (conPizarra && recargar) { editor.poner(""); baseHoja = ""; }
+  $("#nota-contenido").contentEditable = String(!enPapelera && !conPizarra);
   $("#nota-pie").textContent = enPapelera ? `En la papelera desde ${cuando(n.papelera)} · restáurala para editarla` : pieNota(n);
+}
+
+// ---------- la pizarra abierta ----------
+let lienzo = null; // el control de la pizarra en pantalla (js/pizarra.js)
+let montando = null;
+const temaLienzo = () => (document.documentElement.dataset.modo === "claro" ? "light" : "dark");
+
+async function montarPizarra(n, soloLectura) {
+  const igual = (x) => x && x.pid === n.id && x.soloLectura === soloLectura;
+  if (igual(lienzo) || igual(montando)) return;
+  desmontarPizarra();
+  const yo = { pid: n.id, soloLectura };
+  montando = yo;
+  const cont = $("#lienzo-pizarra");
+  cont.dataset.estado = "cargando";
+  $("#barra-pizarra").classList.toggle("oculto", soloLectura);
+  try {
+    const [p, { abrirPizarra }] = await Promise.all([pizarras(), import("./pizarra.js")]);
+    if (montando !== yo) return;
+    const l = await abrirPizarra({
+      contenedor: cont, pid: n.id, modo: n.modo, pz: p, tema: temaLienzo(), soloLectura,
+      alGuardar: (info) => alGuardarPizarra(n.id, info),
+      alAbrirNota: (id) => (buscarNota(id) ? abrirNota(id) : mostrarToast("Esa nota ya no existe.")),
+    });
+    if (montando !== yo) { l.cerrar(); return; }
+    lienzo = l;
+    montando = null;
+    cont.dataset.estado = "lista";
+  } catch (err) {
+    console.error(err);
+    if (montando !== yo) return;
+    montando = null;
+    cont.dataset.estado = "error";
+    mostrarToast(navigator.onLine ? "No se pudo abrir la pizarra." : "Sin internet: la primera vez que abres una pizarra en este equipo hace falta conexión.");
+  }
+}
+function desmontarPizarra() {
+  montando = null;
+  if (lienzo) { lienzo.cerrar(); lienzo = null; }
+  document.body.classList.remove("pizarra-amplia");
+  cerrarMenusPizarra();
+}
+// La pizarra guardó: el texto escrito en ella va a la nota (para buscarla) y la lista se actualiza.
+function alGuardarPizarra(id, { texto, soloMiniatura = false } = {}) {
+  const n = buscarNota(id);
+  if (!n) return;
+  if (soloMiniatura) { pintarLista(); editor.refrescarPizarras(); return; }
+  n.texto = texto ?? n.texto ?? "";
+  if (n.id === notaAbierta) tocar(n); else { n.editada = Date.now(); guardar(); }
 }
 
 function pintarEtiquetasNota() {
@@ -656,6 +779,7 @@ $("#boton-mas").addEventListener("click", (e) => {
   const n = buscarNota(notaAbierta);
   const m = $("#menu-nota");
   $('[data-menu="papelera"]', m).textContent = n.papelera ? "Restaurar" : "Mover a la papelera";
+  for (const b of $$("[data-solo]", m)) b.classList.toggle("oculto", b.dataset.solo !== (esPizarra(n) ? "pizarra" : "texto") || (!!n.papelera && b.dataset.solo === "texto" && b.dataset.menu === "insertar-pizarra"));
   m.classList.toggle("oculto");
 });
 document.addEventListener("click", (e) => { if (!e.target.closest("#menu-nota")) $("#menu-nota").classList.add("oculto"); });
@@ -663,17 +787,40 @@ $("#menu-nota").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-menu]");
   if (!b) return;
   $("#menu-nota").classList.add("oculto");
-  editor.vaciar();
+  vaciarTodo();
   const n = buscarNota(notaAbierta);
   switch (b.dataset.menu) {
     case "duplicar": {
       const copia = { ...clonar(n), id: nuevoId(), titulo: `${tituloDe(n)} (copia)`, creada: Date.now(), editada: Date.now(), fijada: false, recordatorio: null };
       delete copia.nueva;
+      if (esPizarra(n)) {
+        const p = await pizarras();
+        copiarPizarra(p.datos, n.id, copia.id);
+        p.guardar(p.datos);
+      }
       estado.datos.notas.push(copia);
       guardar();
       pintarLateral();
       abrirNota(copia.id);
-      mostrarToast("Nota duplicada");
+      mostrarToast(esPizarra(n) ? "Pizarra duplicada" : "Nota duplicada");
+      break;
+    }
+    case "svg": case "png": case "excalidraw": {
+      if (!lienzo?.listo) { mostrarToast("La pizarra aún se está abriendo."); break; }
+      try {
+        const blob = await lienzo.exportar(b.dataset.menu);
+        descargar(`${nombreArchivo(tituloDe(n))}.${b.dataset.menu}`, blob);
+      } catch { mostrarToast("No se pudo exportar la pizarra."); }
+      break;
+    }
+    case "insertar-pizarra": {
+      const lista = notasVivas().filter(esPizarra);
+      if (!lista.length) { mostrarToast("Aún no tienes pizarras. Crea una con «+ Pizarra»."); break; }
+      const id = await elegirNota({ titulo: "¿Qué pizarra quieres ver en esta nota?", filtro: esPizarra });
+      if (!id || notaAbierta !== n.id) break;
+      await pizarras().catch(() => null);
+      editor.insertarPizarra(id, tituloDe(buscarNota(id)));
+      mostrarToast("Pizarra puesta en la nota. Tócala para abrirla.");
       break;
     }
     case "markdown": descargar(`${nombreArchivo(tituloDe(n))}.md`, markdownDe(n), "text/markdown"); break;
@@ -681,7 +828,7 @@ $("#menu-nota").addEventListener("click", async (e) => {
       try { await navigator.clipboard.writeText(markdownDe(n)); mostrarToast("Copiada en Markdown"); } catch { mostrarToast("No se pudo copiar"); }
       break;
     case "papelera":
-      if (n.papelera) { n.papelera = null; guardar(); pintarTodo({ recargarHoja: true }); mostrarToast("Nota restaurada"); }
+      if (n.papelera) { n.papelera = null; guardar(); pintarTodo({ recargarHoja: true }); mostrarToast(esPizarra(n) ? "Pizarra restaurada" : "Nota restaurada"); }
       else moverAPapelera(n);
       break;
   }
@@ -694,7 +841,7 @@ function moverAPapelera(n) {
   cerrarNota();
   mostrarPanel("lista");
   pintarTodo();
-  mostrarToast("Nota en la papelera", { deshacer: () => { n.papelera = null; guardar(); pintarTodo(); abrirNota(n.id); } });
+  mostrarToast(esPizarra(n) ? "Pizarra en la papelera" : "Nota en la papelera", { deshacer: () => { n.papelera = null; guardar(); pintarTodo(); abrirNota(n.id); } });
 }
 
 const markdownDe = (n) => `${n.titulo?.trim() ? `# ${n.titulo.trim()}\n\n` : ""}${n.etiquetas.length ? `${n.etiquetas.map((e) => `#${e}`).join(" ")}\n\n` : ""}${n.md}\n`;
@@ -715,6 +862,137 @@ function nuevaNota() {
   abrirNota(n.id, { enfocar: "titulo" });
 }
 $("#boton-nueva-nota").addEventListener("click", nuevaNota);
+
+// ---------- nueva pizarra ----------
+function nuevaPizarra(modo) {
+  let cuadernoId = preferencia("ultimoCuaderno", "ideas");
+  const etiquetas = [];
+  if (vista.tipo === "cuaderno" && !busqueda) cuadernoId = vista.id;
+  if (vista.tipo === "etiqueta" && !busqueda) etiquetas.push(vista.id);
+  if (!buscarCuaderno(cuadernoId)) cuadernoId = "ideas";
+  const ahora = Date.now();
+  const n = { id: nuevoId(), tipo: "pizarra", modo, titulo: "", md: "", texto: "", cuadernoId, etiquetas, fijada: vista.tipo === "fijadas",
+    creada: ahora, editada: ahora, recordatorio: null, papelera: null, nueva: true };
+  estado.datos.notas.push(n);
+  if (vista.tipo === "papelera" || vista.tipo === "recordatorios") irA({ tipo: "cuaderno", id: cuadernoId });
+  pintarLateral();
+  abrirNota(n.id);
+}
+$("#boton-nueva-pizarra").addEventListener("click", () => {
+  pizarras().catch(() => {}); // que vaya cargando mientras eliges
+  import("./pizarra.js").then((m) => m.cargarExcalidraw()).catch(() => {});
+  $("#dialogo-pizarra").showModal();
+});
+$("#dialogo-pizarra").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-nueva-pizarra]");
+  if (!b) return;
+  $("#dialogo-pizarra").close();
+  nuevaPizarra(b.dataset.nuevaPizarra);
+});
+
+// ---------- barra de la pizarra ----------
+function cerrarMenusPizarra() {
+  for (const m of $$("#barra-pizarra .menu")) m.classList.add("oculto");
+}
+$("#barra-pizarra").addEventListener("click", async (e) => {
+  const abrir = e.target.closest("[data-abrir-menu]");
+  if (abrir) {
+    e.stopPropagation();
+    const m = $(`#${abrir.dataset.abrirMenu}`);
+    const estaba = !m.classList.contains("oculto");
+    cerrarMenusPizarra();
+    m.classList.toggle("oculto", estaba);
+    return;
+  }
+  const b = e.target.closest("[data-pizarra]");
+  if (!b) return;
+  cerrarMenusPizarra();
+  if (b.dataset.pizarra === "ampliar") {
+    document.body.classList.toggle("pizarra-amplia");
+    b.setAttribute("aria-pressed", String(document.body.classList.contains("pizarra-amplia")));
+    return;
+  }
+  if (!lienzo?.listo) return;
+  switch (b.dataset.pizarra) {
+    case "adhesiva": lienzo.adhesiva(Number(b.dataset.color) || 0); break;
+    case "plantilla": lienzo.plantilla(b.dataset.plantilla); break;
+    case "enlazar": {
+      if (!lienzo.hayEleccion()) { mostrarToast("Primero toca una tarjeta (o lo que quieras enlazar)."); break; }
+      const yo = lienzo;
+      const id = await elegirNota({ titulo: "¿A qué nota la enlazo?", filtro: (x) => x.id !== yo.pid });
+      if (!id || lienzo !== yo) break;
+      yo.enlazar(`#nota=${id}`);
+      mostrarToast(`Enlazada a «${tituloDe(buscarNota(id))}». Toca el ícono de enlace para abrirla.`);
+      break;
+    }
+    case "convertir": {
+      const lineas = lienzo.textoElegido();
+      if (!lineas.length) { mostrarToast("Primero toca una tarjeta con texto."); break; }
+      const pizarra = buscarNota(lienzo.pid);
+      const ahora = Date.now();
+      const [primera, ...resto] = lineas.join("\n").split("\n");
+      const nueva = { id: nuevoId(), titulo: primera.trim().slice(0, 160), md: resto.join("\n").trim(), cuadernoId: pizarra.cuadernoId,
+        etiquetas: [...pizarra.etiquetas], fijada: false, creada: ahora, editada: ahora, recordatorio: null, papelera: null };
+      estado.datos.notas.push(nueva);
+      lienzo.enlazar(`#nota=${nueva.id}`);
+      guardar();
+      pintarLateral();
+      pintarLista();
+      mostrarToast(`Nota creada: «${tituloDe(nueva)}». La tarjeta quedó enlazada a ella.`);
+      break;
+    }
+  }
+});
+document.addEventListener("click", (e) => { if (!e.target.closest("#barra-pizarra")) cerrarMenusPizarra(); });
+
+// ---------- elegir una nota (para enlazar o mostrar una pizarra) ----------
+function elegirNota({ titulo, filtro = () => true }) {
+  return new Promise((resolver) => {
+    const dlg = $("#dialogo-elegir-nota");
+    const campo = $("#buscar-elegir-nota");
+    const lista = $("#lista-elegir-nota");
+    $("#titulo-elegir-nota").textContent = titulo;
+    campo.value = "";
+    let elegida = null;
+    const pintar = () => {
+      const q = normalizar(campo.value.trim()).split(/\s+/).filter(Boolean);
+      const notas = notasVivas().filter(filtro)
+        .filter((n) => { const t = normalizar(`${tituloDe(n)} ${cuerpoDe(n)}`); return q.every((p) => t.includes(p)); })
+        .sort((a, b) => b.editada - a.editada).slice(0, 60);
+      lista.innerHTML = notas.length ? notas.map((n) => `<button type="button" class="fila-elegir" data-elegir="${n.id}">
+          ${esPizarra(n) ? `<span class="marca-pizarra">${icono(n.modo === "mano" ? "mano" : "tablero")}</span>` : ""}
+          <span class="nombre">${escapar(tituloDe(n))}</span><span class="sutil">${escapar(ruta(n.cuadernoId).join(" › "))}</span></button>`).join("")
+        : `<p class="vacio">Nada coincide.</p>`;
+    };
+    const alEscribir = () => pintar();
+    const alTeclear = (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const primera = lista.querySelector("[data-elegir]");
+      if (primera) { elegida = primera.dataset.elegir; dlg.close(); }
+    };
+    const alTocar = (e) => {
+      const b = e.target.closest("[data-elegir]");
+      if (!b) return;
+      elegida = b.dataset.elegir;
+      dlg.close();
+    };
+    const alCerrar = () => {
+      campo.removeEventListener("input", alEscribir);
+      campo.removeEventListener("keydown", alTeclear);
+      lista.removeEventListener("click", alTocar);
+      dlg.removeEventListener("close", alCerrar);
+      resolver(elegida);
+    };
+    campo.addEventListener("input", alEscribir);
+    campo.addEventListener("keydown", alTeclear);
+    lista.addEventListener("click", alTocar);
+    dlg.addEventListener("close", alCerrar);
+    pintar();
+    dlg.showModal();
+    if (!movil()) campo.focus();
+  });
+}
 
 // ---------- recordatorio ----------
 $("#boton-recordatorio").addEventListener("click", abrirRecordatorio);
@@ -779,7 +1057,7 @@ async function revisarRecordatorios() {
     if (!toca) continue;
     avisados.add(clave);
     const titulo = tituloDe(n);
-    const cuerpo = textoPlano(n.md).replace(/\s+/g, " ").trim().slice(0, 120) || ruta(n.cuadernoId).join(" › ");
+    const cuerpo = cuerpoDe(n).replace(/\s+/g, " ").trim().slice(0, 120) || ruta(n.cuadernoId).join(" › ");
     try {
       const reg = await navigator.serviceWorker?.getRegistration();
       if (reg) await reg.showNotification(titulo, { body: cuerpo, tag: clave, data: { nota: n.id }, icon: "img/icono-192.png" });
@@ -890,7 +1168,8 @@ $("#campo-buscar").addEventListener("keydown", (e) => {
 // Atajos: N nueva nota, / buscar.
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (document.activeElement?.closest?.("input, textarea, select, [contenteditable='true'], dialog[open]")) return;
+  if (document.activeElement?.closest?.("input, textarea, select, [contenteditable='true'], dialog[open], .excalidraw")) return;
+  if (document.body.classList.contains("con-pizarra") && document.activeElement?.closest?.("#lienzo-pizarra")) return;
   if (e.key === "n" || e.key === "N") { e.preventDefault(); nuevaNota(); }
   else if (e.key === "/") { e.preventDefault(); $("#campo-buscar").focus(); }
 });
@@ -1234,23 +1513,47 @@ function descargar(nombre, contenido, tipo) {
 }
 const fechaArchivo = () => new Date().toISOString().slice(0, 10);
 
-$("#boton-exportar").addEventListener("click", () => {
-  editor.vaciar();
+$("#boton-exportar").addEventListener("click", async () => {
+  vaciarTodo();
+  const p = hayPizarras() ? await pizarras().catch(() => null) : null;
   descargar(`notas-respaldo-${fechaArchivo()}.json`,
-    JSON.stringify({ app: "notas", version: VERSION, exportado: new Date().toISOString(), datos: estado.datos }, null, 2), "application/json");
+    JSON.stringify({ app: "notas", version: VERSION, exportado: new Date().toISOString(), datos: estado.datos,
+      ...(p ? { pizarras: p.datos } : {}) }, null, 2), "application/json");
 });
 
+// Una pizarra como archivo .excalidraw (se abre en excalidraw.com o en Obsidian con su complemento).
+function excalidrawDe(d, id) {
+  const archivos = {};
+  for (const f of archivosDe(d, id)) archivos[f.id] = f;
+  return JSON.stringify({ type: "excalidraw", version: 2, source: "https://airktcher27.github.io/notas-app/",
+    elements: elementosDe(d, id), appState: { viewBackgroundColor: d.escenas[id]?.fondo || "#ffffff", gridSize: 20 }, files: archivos }, null, 2);
+}
+function bytesDeDataURL(url) {
+  const b = atob(url.slice(url.indexOf(",") + 1));
+  const u = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  return u;
+}
+
 // Todas las notas como archivos .md en carpetas por cuaderno (sirve para abrirlas en Obsidian u otro editor).
-$("#boton-exportar-md").addEventListener("click", () => {
-  editor.vaciar();
+$("#boton-exportar-md").addEventListener("click", async () => {
+  vaciarTodo();
   const usados = new Set();
-  const archivos = notasVivas().map((n) => {
+  const p = hayPizarras() ? await pizarras().catch(() => null) : null;
+  const archivos = [];
+  for (const n of notasVivas()) {
     const carpeta = ruta(n.cuadernoId).map(nombreArchivo).join("/");
-    let nombre = `${carpeta}/${nombreArchivo(tituloDe(n))}.md`;
-    for (let i = 2; usados.has(nombre); i++) nombre = `${carpeta}/${nombreArchivo(tituloDe(n))} ${i}.md`;
-    usados.add(nombre);
-    return { nombre, contenido: markdownDe(n), fecha: new Date(n.editada) };
-  });
+    const ext = esPizarra(n) ? ".excalidraw" : ".md";
+    let base = `${carpeta}/${nombreArchivo(tituloDe(n))}`;
+    for (let i = 2; usados.has(base); i++) base = `${carpeta}/${nombreArchivo(tituloDe(n))} ${i}`;
+    usados.add(base);
+    const fecha = new Date(n.editada);
+    if (!esPizarra(n)) { archivos.push({ nombre: `${base}${ext}`, contenido: markdownDe(n), fecha }); continue; }
+    if (!p) continue;
+    archivos.push({ nombre: `${base}${ext}`, contenido: excalidrawDe(p.datos, n.id), fecha });
+    const mini = miniaturaDe(n.id);
+    if (mini) archivos.push({ nombre: `${base}.png`, contenido: bytesDeDataURL(mini), fecha });
+  }
   if (!archivos.length) { mostrarToast("Aún no hay notas para descargar."); return; }
   descargar(`notas-${fechaArchivo()}.zip`, zip(archivos), "application/zip");
 });
@@ -1265,13 +1568,23 @@ $("#archivo-importar").addEventListener("change", async (e) => {
     if (!nuevos || !Array.isArray(nuevos.notas)) throw new Error("formato");
     if (!confirm("Esto reemplaza todas las notas actuales por las del respaldo. ¿Seguir?")) return;
     const antes = clonar(estado.datos);
+    const conPizarras = json.pizarras && typeof json.pizarras === "object";
+    const p = conPizarras || hayPizarras() ? await pizarras().catch(() => null) : null;
+    const pizarrasAntes = p ? clonar(p.datos) : null;
+    cerrarNota();
     estado.datos = normalizarDatos(nuevos);
     notaAbierta = null;
+    if (p && conPizarras) p.guardar({ escenas: {}, elementos: {}, archivos: {}, ...clonar(json.pizarras) });
     guardar();
     aplicarApariencia();
     pintarTodo();
     $("#dialogo-ajustes").close();
-    mostrarToast("Respaldo restaurado", { deshacer: () => { estado.datos = antes; guardar(); pintarTodo(); } });
+    mostrarToast("Respaldo restaurado", { deshacer: () => {
+      estado.datos = antes;
+      if (p && conPizarras) p.guardar(pizarrasAntes);
+      guardar();
+      pintarTodo();
+    } });
   } catch {
     mostrarToast("Ese archivo no es un respaldo de Notas.");
   }
@@ -1291,9 +1604,12 @@ async function traerMaterias() {
 // Lo que lleva más de 30 días en la papelera se borra.
 function limpiarPapelera() {
   const limite = Date.now() - DIAS_PAPELERA * 864e5;
-  const antes = estado.datos.notas.length;
-  estado.datos.notas = estado.datos.notas.filter((n) => !n.papelera || n.papelera > limite);
-  if (estado.datos.notas.length !== antes) guardar();
+  const viejas = estado.datos.notas.filter((n) => n.papelera && n.papelera <= limite);
+  if (!viejas.length) return;
+  borrarPizarras(viejas.filter(esPizarra).map((n) => n.id));
+  const ids = new Set(viejas.map((n) => n.id));
+  estado.datos.notas = estado.datos.notas.filter((n) => !ids.has(n.id));
+  guardar();
 }
 
 // ---------- arranque ----------
@@ -1311,6 +1627,7 @@ if (pedida && movil()) document.body.dataset.panel = "hoja";
 listo = true;
 pintarEstadoSync(sync.estado, sync.mensaje);
 sync.iniciar();
+if (hayPizarras()) pizarras().catch(() => {});
 traerMaterias();
 revisarRecordatorios();
 setInterval(revisarRecordatorios, 30000);
@@ -1325,12 +1642,12 @@ window.addEventListener("hashchange", () => {
 
 // Al volver a la app: materias nuevas en Semestre, recordatorios y "hoy/ayer".
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") { editor.vaciar(); return; }
+  if (document.visibilityState !== "visible") { vaciarTodo(); return; }
   traerMaterias();
   revisarRecordatorios();
   if (!escribiendo()) { pintarLateral(); pintarLista(); }
 });
-window.addEventListener("pagehide", () => editor.vaciar());
+window.addEventListener("pagehide", () => vaciarTodo());
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});

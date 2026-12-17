@@ -55,6 +55,7 @@ export function diaRelativo(fecha, ahora, zona) {
 export function tituloDe(n) {
   const t = String(n.titulo || "").trim();
   if (t) return t.slice(0, 120);
+  if (n.tipo === "pizarra") return n.modo === "mano" ? "Pizarra a mano sin título" : "Tablero sin título";
   const linea = String(n.md || "").split("\n").map((l) => l.replace(/^[#>\-*\s\d.[\]x]+/i, "").replace(/[*_`~]/g, "").trim()).find(Boolean);
   return linea ? linea.slice(0, 120) : "Nota sin título";
 }

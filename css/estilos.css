@@ -510,3 +510,103 @@ html[data-estilo="sobrio"] .lateral :is(.fila-lateral, .fila-etiqueta, .fila-cua
   background: color-mix(in srgb, var(--on-rail) 15%, var(--rail)); color: var(--on-rail);
   box-shadow: inset 3px 0 0 var(--accent);
 }
+
+/* ===================== Pizarra (0.5.0) ===================== */
+.botones-nuevo { display: flex; gap: 6px; margin-left: auto; flex-shrink: 0; }
+.barra-pizarra, .lienzo-pizarra { display: none; }
+.hoja-nota.es-pizarra .barra-formato, .hoja-nota.es-pizarra .contenido-nota { display: none; }
+.hoja-nota.es-pizarra .lienzo-pizarra { display: block; }
+.hoja-nota.es-pizarra:not(.en-papelera) .barra-pizarra:not(.oculto) { display: flex; }
+.hoja-nota.es-pizarra.en-papelera .barra-pizarra { display: none; }
+
+/* La pizarra ocupa todo el alto que queda: la hoja deja de desplazarse y el lienzo se estira. */
+body.con-pizarra .hoja { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 14px; }
+body.con-pizarra .hoja > .mv-progreso { display: none; }
+.hoja-nota.es-pizarra { max-width: none; width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.hoja-nota.es-pizarra input.titulo-nota { font-size: 24px; }
+.hoja-nota.es-pizarra .etiquetas-nota { margin: 2px 0 8px; }
+.hoja-nota.es-pizarra .pie-nota { margin: 6px 0 0; }
+.lienzo-pizarra {
+  position: relative; flex: 1; min-height: 360px; border: 1px solid var(--borde); border-radius: var(--radio-chico);
+  overflow: hidden; background: var(--superficie); touch-action: none;
+}
+.lienzo-pizarra[data-estado="cargando"]::before, .lienzo-pizarra[data-estado="error"]::before {
+  position: absolute; inset: 0; display: grid; place-content: center; color: var(--texto-3); font-size: 14px; text-align: center; padding: 20px;
+}
+.lienzo-pizarra[data-estado="cargando"]::before { content: "Abriendo la pizarra…"; }
+.lienzo-pizarra[data-estado="error"]::before { content: "No se pudo abrir la pizarra. Revisa tu conexión y vuelve a abrirla."; }
+.lienzo-excalidraw { position: absolute; inset: 0; }
+
+.barra-pizarra { align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 8px; }
+.barra-pizarra .boton { padding: 6px 11px; font-size: 13.5px; }
+.barra-pizarra .boton[aria-pressed="true"] { background: var(--acento-suave); }
+.grupo-pizarra { position: relative; }
+.grupo-pizarra .menu { left: 0; right: auto; min-width: 200px; }
+.menu-adhesivas button { display: flex; align-items: center; gap: 10px; }
+.menu-adhesivas button::before { content: ""; width: 18px; height: 18px; border-radius: 5px; background: var(--c); border: 1px solid rgb(0 0 0 / 0.12); }
+
+/* Excalidraw con los colores de la app */
+.lienzo-pizarra .excalidraw.excalidraw {
+  --color-primary: var(--acento);
+  --color-primary-darker: color-mix(in srgb, var(--acento) 85%, var(--texto));
+  --color-primary-darkest: color-mix(in srgb, var(--acento) 70%, var(--texto));
+  --color-primary-hover: color-mix(in srgb, var(--acento) 85%, var(--texto));
+  --color-primary-light: var(--acento-suave);
+  --color-primary-light-darker: color-mix(in srgb, var(--acento-suave) 85%, var(--texto));
+  --ui-font: var(--fuente, system-ui), system-ui, sans-serif;
+}
+/* La biblioteca de Excalidraw descarga figuras de internet: aquí no se usa. */
+.lienzo-pizarra .default-sidebar-trigger, .lienzo-pizarra .library-button { display: none !important; }
+
+/* Ampliar: solo la pizarra */
+@media (min-width: 861px) {
+  body.pizarra-amplia main.tablero { grid-template-columns: minmax(0, 1fr); }
+  body.pizarra-amplia :is(.lateral, .lista) { display: none; }
+  body.pizarra-amplia .hoja { padding: 10px 14px 12px; }
+}
+body.pizarra-amplia :is(#nota-titulo, .etiquetas-nota, .pie-nota, .chip-recordatorio) { display: none !important; }
+body.pizarra-amplia > .barra { display: none; }
+
+/* La lista: miniatura de la pizarra */
+.marca-pizarra { display: inline-flex; color: var(--enlace); margin-right: 5px; vertical-align: -2px; }
+.marca-pizarra svg { width: 14px; height: 14px; }
+.nota-miniatura { display: block; margin: 4px 0 2px; border-radius: 8px; overflow: hidden; background: #fff; border: 1px solid var(--borde); aspect-ratio: 16 / 9; }
+.nota-miniatura img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.nota-miniatura .sin-miniatura { display: grid; place-content: center; height: 100%; color: #7a828c; font-size: 12.5px; }
+html[data-modo]:not([data-modo="claro"]) .nota-miniatura { background: #f4f4f2; }
+
+/* Pizarra dentro de una nota de texto */
+.contenido-nota img.pizarra-incrustada {
+  display: block; max-width: 100%; max-height: 520px; margin: 6px 0; background: #fff; border: 1px solid var(--borde);
+  border-radius: var(--radio-chico); cursor: pointer; padding: 6px;
+}
+.contenido-nota img.pizarra-incrustada:hover { border-color: var(--acento); }
+
+/* Diálogos: nueva pizarra y elegir nota */
+.opciones-pizarra { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.opcion-pizarra {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; cursor: pointer; padding: 14px;
+  border: 1px solid var(--borde); border-radius: var(--radio-chico); background: var(--superficie); color: var(--texto);
+}
+.opcion-pizarra:hover, .opcion-pizarra:focus-visible { border-color: var(--acento); background: var(--acento-suave); }
+.opcion-pizarra svg { color: var(--enlace); }
+.opcion-pizarra span { font-size: 13px; color: var(--texto-2); }
+.lista-elegir { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; margin-top: 8px; }
+.fila-elegir { display: flex; align-items: baseline; gap: 6px; border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: var(--texto); }
+.fila-elegir:hover { background: var(--superficie-2); }
+.fila-elegir .nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fila-elegir .sutil { font-size: 12px; white-space: nowrap; }
+
+@media (max-width: 860px) {
+  .botones-nuevo { margin-left: 0; }
+  /* En el celular "+ Nota" flota abajo; "+ Pizarra" flota encima. */
+  #boton-nueva-pizarra { position: fixed; right: 16px; bottom: calc(74px + env(safe-area-inset-bottom)); z-index: 20; border-radius: 999px;
+    padding: 10px 16px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); background: var(--superficie); }
+  body[data-panel="hoja"] #boton-nueva-pizarra, body[data-panel="lateral"] #boton-nueva-pizarra { display: none; }
+  body.con-pizarra[data-panel="hoja"] .hoja { display: flex; height: calc(100dvh - 54px); padding: 8px 10px 10px; }
+  body.con-pizarra.pizarra-amplia[data-panel="hoja"] .hoja { height: 100dvh; padding-top: calc(8px + env(safe-area-inset-top)); }
+  body.pizarra-amplia main.tablero { min-height: 100dvh; }
+  .hoja-nota.es-pizarra input.titulo-nota { font-size: 20px; }
+  .lienzo-pizarra { min-height: 300px; }
+  .opciones-pizarra { grid-template-columns: 1fr; }
+}

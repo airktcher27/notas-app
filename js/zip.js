@@ -1,5 +1,5 @@
 // Arma un .zip sin comprimir (formato "store"): suficiente para exportar notas de texto, sin librerías.
-// zip([{ nombre: "Carpeta/nota.md", contenido: "texto", fecha: Date }]) → Blob
+// zip([{ nombre: "Carpeta/nota.md", contenido: "texto" o Uint8Array, fecha: Date }]) → Blob
 
 const TABLA = (() => {
   const t = new Uint32Array(256);
@@ -28,7 +28,7 @@ export function zip(archivos) {
   let desplazamiento = 0;
   for (const a of archivos) {
     const nombre = enc.encode(a.nombre);
-    const datos = enc.encode(a.contenido);
+    const datos = a.contenido instanceof Uint8Array ? a.contenido : enc.encode(a.contenido);
     const crc = crc32(datos);
     const { hora, dia } = fechaDos(a.fecha || new Date());
     const local = new DataView(new ArrayBuffer(30));

@@ -1,6 +1,6 @@
 // Núcleo compartido: estado, utilidades, fechas y consultas sobre cuadernos y notas.
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
 export const ESQUEMA = 1;
 
 export const estado = { datos: null };
@@ -154,8 +154,16 @@ export function textoPlano(md) {
 
 export function tituloDe(n) {
   if (n.titulo?.trim()) return n.titulo.trim();
+  if (n.tipo === "pizarra") return n.modo === "mano" ? "Pizarra a mano sin título" : "Tablero sin título";
   const primera = textoPlano(n.md).split("\n").map((l) => l.trim()).find(Boolean);
   return primera ? recortar(primera, 160) : "Sin título";
+}
+
+// Una pizarra es una nota con tipo "pizarra": su texto buscable es lo escrito con el teclado en el lienzo.
+export const esPizarra = (n) => n?.tipo === "pizarra";
+// El texto de una nota para buscar y resumir (en una pizarra, el texto escrito en ella).
+export function cuerpoDe(n) {
+  return esPizarra(n) ? (n.texto || "") : textoPlano(n.md);
 }
 
 // Corta en un espacio (nunca a mitad de palabra) y agrega "…".
@@ -167,7 +175,7 @@ export function recortar(texto, max) {
 
 // Lo que va debajo del título en la lista: sin título propio, el texto desde la segunda línea.
 export function resumenDe(n) {
-  const lineas = textoPlano(n.md).split("\n").map((l) => l.trim()).filter(Boolean);
-  const resto = n.titulo?.trim() ? lineas : lineas.slice(1);
+  const lineas = cuerpoDe(n).split("\n").map((l) => l.trim()).filter(Boolean);
+  const resto = n.titulo?.trim() || esPizarra(n) ? lineas : lineas.slice(1);
   return recortar(resto.join(" ").replace(/\s+/g, " "), 180);
 }

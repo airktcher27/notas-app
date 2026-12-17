@@ -3,7 +3,9 @@
 Tus notas de la universidad, idiomas, lo que estás aprendiendo e ideas (como las de la tesis), ordenadas por **cuadernos** y **etiquetas**, con **recordatorios**.
 Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza cifrada con un repo privado de GitHub, igual que tus otras apps.
 
-**Versión 0.4.0**
+**Versión 0.5.0**
+
+**Novedades de la 0.5.0: Pizarra.** Con **+ Pizarra** (al lado de **+ Nota**) eliges una **pizarra a mano** (escribes y dibujas con el lápiz, el dedo o el mouse) o un **tablero de ideas** (notas adhesivas en los colores de Sobrio, flechas con texto, grupos, imágenes y tres plantillas: lluvia de ideas, mapa conceptual y esquema de lectura). Cada pizarra es como una nota: título, cuaderno, etiquetas, fijar, recordatorio y papelera. Se ve con miniatura en la lista, se encuentra por el texto que escribas en ella, funciona sin internet y se sincroniza cifrada en su propio archivo (`pizarras.enc.json`), mezclando por elemento lo del PC y lo del celular. Puedes enlazar una tarjeta a una nota, convertir una tarjeta en nota, mostrar una pizarra dentro de una nota de texto (⋯ → *Mostrar una pizarra aquí*) y descargarla en PNG, SVG o `.excalidraw`. Las pizarras recientes salen también en **Inicio**.
 
 **Novedades de la 0.4.0:** nuevo estilo **Sobrio** (con 12 tonos para elegir en Ajustes → Tono) y **movimiento** en toda la app: las notas entran con un fundido, la lista se reordena con suavidad al fijar o completar, los cuadros y avisos aparecen y se van con suavidad, el botón de sincronizar muestra un ✓ al terminar, barra de lectura en la nota y botón para volver arriba en listas largas. En Ajustes → Movimiento eliges Completo, Suave (solo fundidos) o Apagado; la elección vale para todas tus apps de este equipo.
 
@@ -22,6 +24,7 @@ Funciona en el PC y en el celular (instalable), sin internet, y se sincroniza ci
 - **Avisos al celular aunque Notas esté cerrada:** un revisor en GitHub Actions manda cada recordatorio a tu **ntfy** a su hora (o a las 8 a. m. si no tiene hora). Por privacidad, el aviso lleva **solo el título** de la nota y cuándo era; tocarlo abre la nota. Se configura en Ajustes → *Avisos al celular* (ver abajo).
 - **Fijadas** arriba, **búsqueda** en todas las notas (sin importar tildes; también busca por cuaderno y etiqueta). Atajos: <kbd>N</kbd> nueva nota, <kbd>/</kbd> buscar.
 - **Papelera** de 30 días, duplicar, copiar o descargar una nota en Markdown, y **descargar todo** como `.zip` de archivos `.md` en carpetas por cuaderno (se abre tal cual en Obsidian).
+- **Pizarras** (con [Excalidraw](https://github.com/excalidraw/excalidraw), licencia MIT): a mano o tablero de ideas, con notas adhesivas, flechas, imágenes, plantillas, enlaces a notas y descarga en PNG, SVG y `.excalidraw`. El botón de las esquinas (*Ampliar*) deja solo la pizarra en pantalla.
 - **Enlace directo a una nota:** `…/notas-app/#nota=<id>` la abre (lo usan Inicio y Eco, el buscador por significado), también con Notas ya abierta.
 - Los seis estilos de tus apps (Sereno, Daylight, Panel, Gatitos, Tinta y Sobrio), cada uno en claro, oscuro o negro. Sobrio tiene además 12 tonos.
 - Movimiento: Completo, Suave o Apagado (lo mismo en todas tus apps).
@@ -51,6 +54,7 @@ Cómo decide: cada recordatorio pendiente sale una sola vez, cuando llega su hor
 
 - Cada nota y cada cuaderno es un registro aparte (módulo común `js/comun/`): si editas una nota en el PC y otra en el celular, se conservan las dos. Si editas **la misma** nota en los dos sin sincronizar, gana la última versión; si la tienes abierta escribiendo cuando llega el cambio, la otra versión se guarda como nota aparte.
 - El contenido se guarda en Markdown (`md`), así que tus notas no dependen de la app.
+- Las pizarras son notas con `tipo: "pizarra"` (y `texto`, lo escrito en ellas, para buscar). Sus dibujos van aparte, cifrados con la misma contraseña, en `pizarras.enc.json` del mismo repo de datos: cada trazo o tarjeta es un registro, así que lo que dibujas en dos equipos se junta. Usa la conexión y la contraseña de Notas; nunca pide otra.
 
 ## Estructura
 
@@ -62,6 +66,9 @@ Cómo decide: cada recordatorio pendiente sale una sola vez, cuando llega su hor
 | `js/nucleo.js` | Estado, fechas, consultas (Inicio también lo usa) |
 | `js/registros.js` | Documento ↔ registros para el módulo común (Inicio también lo usa) |
 | `js/zip.js` | Exportar todo como .zip |
+| `js/pizarras.js` | Cómo se guardan y se sincronizan las pizarras (sin pantalla) |
+| `js/pizarra.js` | La pizarra en pantalla: notas adhesivas, plantillas, miniatura, exportar |
+| `js/vendor/excalidraw-0.18.1/` | Excalidraw armado para usar sin internet (ver `herramientas/pizarra/LEEME.md` para rehacerlo) |
 | `revisor/avisar.mjs` y `.github/workflows/avisar.yml` | El revisor de GitHub Actions que manda los recordatorios a ntfy |
 | `js/vendor/` | [marked](https://github.com/markedjs/marked) y [turndown](https://github.com/mixmark-io/turndown), licencia MIT |
 | `img/gatos/` | Gatos de una colección de uso libre, para Gatitos y Tinta |

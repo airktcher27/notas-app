@@ -1,0 +1,14 @@
+{
+  "name": "notas-pizarra",
+  "private": true,
+  "description": "Arma js/vendor/excalidraw-0.18.1 (Excalidraw + React en un paquete, sin internet).",
+  "scripts": {
+    "armar": "esbuild entrada.js --bundle --format=esm --splitting --minify --outdir=salida --entry-names=excalidraw --chunk-names=partes/[name]-[hash] --asset-names=partes/[name]-[hash] --loader:.woff2=file --define:process.env.NODE_ENV='\"production\"' --target=es2020 --legal-comments=none"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "esbuild": "^0.28.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

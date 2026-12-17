@@ -37,13 +37,13 @@
       if (a.fondo) document.querySelector('meta[name="theme-color"]').setAttribute("content", a.fondo);
     } catch {}
   </script>
-  <script src="js/apariencia.js?v=0.4.0"></script>
-  <link rel="stylesheet" href="css/temas.css?v=0.4.0">
-  <link rel="stylesheet" href="css/fuentes-sobrio.css?v=0.4.0">
-  <link rel="stylesheet" href="css/movimiento.css?v=0.4.0">
-  <link rel="stylesheet" href="css/estilos.css?v=0.4.0">
-  <link rel="stylesheet" href="css/gatitos.css?v=0.4.0">
-  <script src="js/movimiento.js?v=0.4.0" defer></script>
+  <script src="js/apariencia.js?v=0.5.0"></script>
+  <link rel="stylesheet" href="css/temas.css?v=0.5.0">
+  <link rel="stylesheet" href="css/fuentes-sobrio.css?v=0.5.0">
+  <link rel="stylesheet" href="css/movimiento.css?v=0.5.0">
+  <link rel="stylesheet" href="css/estilos.css?v=0.5.0">
+  <link rel="stylesheet" href="css/gatitos.css?v=0.5.0">
+  <script src="js/movimiento.js?v=0.5.0" defer></script>
 </head>
 <body data-panel="lista">
   <div class="mv-progreso progreso-movil" aria-hidden="true"></div>
@@ -85,7 +85,10 @@
           <span id="lista-ruta" class="lista-ruta"></span>
           <h1 id="lista-nombre">Todas las notas</h1>
         </div>
-        <button type="button" class="boton primario" id="boton-nueva-nota">+ Nota</button>
+        <div class="botones-nuevo">
+          <button type="button" class="boton" id="boton-nueva-pizarra" title="Pizarra a mano o tablero de ideas">+ Pizarra</button>
+          <button type="button" class="boton primario" id="boton-nueva-nota">+ Nota</button>
+        </div>
       </div>
       <div id="lista-herramientas" class="lista-herramientas"></div>
       <div id="notas" class="notas"></div>
@@ -116,8 +119,12 @@
           <button type="button" class="boton boton-icono fantasma" id="boton-mas" title="Más" aria-label="Más opciones" aria-haspopup="menu">⋯</button>
           <div id="menu-nota" class="menu oculto" role="menu">
             <button type="button" role="menuitem" data-menu="duplicar">Duplicar</button>
-            <button type="button" role="menuitem" data-menu="markdown">Descargar como Markdown (.md)</button>
-            <button type="button" role="menuitem" data-menu="copiar">Copiar en Markdown</button>
+            <button type="button" role="menuitem" data-menu="insertar-pizarra" data-solo="texto">Mostrar una pizarra aquí</button>
+            <button type="button" role="menuitem" data-menu="markdown" data-solo="texto">Descargar como Markdown (.md)</button>
+            <button type="button" role="menuitem" data-menu="copiar" data-solo="texto">Copiar en Markdown</button>
+            <button type="button" role="menuitem" data-menu="png" data-solo="pizarra">Descargar como imagen (.png)</button>
+            <button type="button" role="menuitem" data-menu="svg" data-solo="pizarra">Descargar como dibujo (.svg)</button>
+            <button type="button" role="menuitem" data-menu="excalidraw" data-solo="pizarra">Descargar para Excalidraw (.excalidraw)</button>
             <button type="button" role="menuitem" data-menu="papelera" class="peligro">Mover a la papelera</button>
           </div>
         </div>
@@ -146,6 +153,39 @@
           <button type="button" data-formato="enlace" title="Enlace (Ctrl+K)">🔗</button>
           <button type="button" data-formato="linea" title="Línea divisoria">―</button>
         </div>
+        <div class="barra-pizarra" id="barra-pizarra" role="toolbar" aria-label="Pizarra">
+          <div class="grupo-pizarra">
+            <button type="button" class="boton" data-abrir-menu="menu-adhesivas" aria-haspopup="menu">Nota adhesiva</button>
+            <div id="menu-adhesivas" class="menu menu-adhesivas oculto" role="menu">
+              <button type="button" data-pizarra="adhesiva" data-color="0" style="--c:#d4e6ff">Azul</button>
+              <button type="button" data-pizarra="adhesiva" data-color="1" style="--c:#ebdefb">Lila</button>
+              <button type="button" data-pizarra="adhesiva" data-color="2" style="--c:#cff2de">Verde</button>
+              <button type="button" data-pizarra="adhesiva" data-color="3" style="--c:#f8edc4">Amarillo</button>
+              <button type="button" data-pizarra="adhesiva" data-color="4" style="--c:#fbdde3">Rosa</button>
+              <button type="button" data-pizarra="adhesiva" data-color="5" style="--c:#fde3cc">Durazno</button>
+            </div>
+          </div>
+          <div class="grupo-pizarra">
+            <button type="button" class="boton" data-abrir-menu="menu-plantillas" aria-haspopup="menu">Plantilla</button>
+            <div id="menu-plantillas" class="menu oculto" role="menu">
+              <button type="button" data-pizarra="plantilla" data-plantilla="lluvia">Lluvia de ideas</button>
+              <button type="button" data-pizarra="plantilla" data-plantilla="mapa">Mapa conceptual</button>
+              <button type="button" data-pizarra="plantilla" data-plantilla="lectura">Esquema de lectura</button>
+            </div>
+          </div>
+          <div class="grupo-pizarra">
+            <button type="button" class="boton" data-abrir-menu="menu-tarjeta" aria-haspopup="menu">Tarjeta</button>
+            <div id="menu-tarjeta" class="menu oculto" role="menu">
+              <button type="button" data-pizarra="enlazar">Enlazar a una nota…</button>
+              <button type="button" data-pizarra="convertir">Convertir en nota</button>
+            </div>
+          </div>
+          <span class="espaciador"></span>
+          <button type="button" class="boton boton-icono fantasma" data-pizarra="ampliar" aria-pressed="false" title="Ampliar la pizarra" aria-label="Ampliar la pizarra">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          </button>
+        </div>
+        <div id="lienzo-pizarra" class="lienzo-pizarra" data-estado="cargando"></div>
         <div id="nota-contenido" class="contenido-nota" aria-label="Contenido de la nota"></div>
         <p class="pie-nota" id="nota-pie"></p>
       </div>
@@ -263,6 +303,7 @@
           <button type="button" class="boton" id="boton-exportar-md">Descargar todo en Markdown (.zip)</button>
           <label class="boton">Restaurar respaldo<input type="file" id="archivo-importar" accept=".json,application/json" hidden></label>
         </div>
+        <p class="ayuda" style="color:var(--texto-3);font-size:12.5px;margin:8px 0 0">El respaldo incluye tus pizarras. En el .zip cada pizarra va como .excalidraw y .png.</p>
       </div>
       <p class="ayuda" style="color:var(--texto-3);font-size:12px;margin:0">Notas · versión <span id="version"></span></p>
     </div>
@@ -290,6 +331,44 @@
     </form>
   </dialog>
 
+  <!-- Nueva pizarra -->
+  <dialog class="mv-dialogo" id="dialogo-pizarra">
+    <form method="dialog">
+      <div class="dialogo-cuerpo">
+        <h2>Nueva pizarra</h2>
+        <div class="opciones-pizarra">
+          <button type="button" class="opcion-pizarra" data-nueva-pizarra="mano">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.2-4.2L16.5 4.5a2.1 2.1 0 0 1 3 3L8.2 18.8zM14.5 6.5l3 3"/></svg>
+            <b>Pizarra a mano</b>
+            <span>Escribe y dibuja con el lápiz, el dedo o el mouse.</span>
+          </button>
+          <button type="button" class="opcion-pizarra" data-nueva-pizarra="tablero">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4zM13 13h7v7h-7zM11 7.5h4.5a2 2 0 0 1 2 2V13"/></svg>
+            <b>Tablero de ideas</b>
+            <span>Notas adhesivas, flechas, imágenes y plantillas.</span>
+          </button>
+        </div>
+      </div>
+      <div class="dialogo-pie">
+        <button type="button" class="boton" data-cerrar>Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Elegir una nota -->
+  <dialog class="mv-dialogo" id="dialogo-elegir-nota">
+    <form method="dialog">
+      <div class="dialogo-cuerpo">
+        <h2 id="titulo-elegir-nota">Elige una nota</h2>
+        <label class="campo"><span>Buscar</span><input type="search" id="buscar-elegir-nota" autocomplete="off"></label>
+        <div id="lista-elegir-nota" class="lista-elegir"></div>
+      </div>
+      <div class="dialogo-pie">
+        <button type="button" class="boton" data-cerrar>Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Contraseña de cifrado -->
   <dialog class="mv-dialogo" id="dialogo-desbloquear">
     <form method="dialog" id="form-desbloquear">
@@ -308,6 +387,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=0.4.0"></script>
+  <script type="module" src="js/app.js?v=0.5.0"></script>
 </body>
 </html>
